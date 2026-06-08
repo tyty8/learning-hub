@@ -6,6 +6,72 @@ import type { AppState, User, Module, ModuleItem, TestResult } from '@/types';
 import { LC, moduleProgress, useAppState } from '@/lib/store';
 import { renderMarkdown } from '@/lib/markdown';
 
+/* ---------- SettingsPage ---------- */
+export function SettingsPage() {
+  const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
+  const [errMsg, setErrMsg] = useState('');
+
+  async function handleReseed() {
+    if (!confirm('¿Reiniciar la base de datos con los datos de demo? Se borrarán todos los cambios actuales.')) return;
+    setStatus('loading');
+    setErrMsg('');
+    try {
+      await LC.factoryReset();
+      setStatus('success');
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'Error desconocido');
+      setStatus('error');
+    }
+  }
+
+  return (
+    <div style={{ maxWidth: 640 }}>
+      <SectionTitle title="Configuración" />
+      <Card style={{ marginBottom: 16 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, marginBottom: 20 }}>
+          <div style={{ width: 42, height: 42, borderRadius: 11, background: 'var(--bad-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+            <Icon name="refresh" size={20} style={{ color: 'var(--bad)' }} />
+          </div>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 5 }}>Reiniciar datos de demo</div>
+            <div style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.65 }}>
+              Borra toda la base de datos y la recarga con los datos de ejemplo completos: 4 módulos, 8 usuarios, progreso variado y entregas de muestra. Útil para restablecer la app antes de una demostración.
+            </div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <Button kind="danger" icon="refresh" onClick={handleReseed} disabled={status === 'loading'}>
+            {status === 'loading' ? 'Reiniciando…' : 'Reiniciar base de datos'}
+          </Button>
+          {status === 'success' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--good)', fontSize: 13.5, fontWeight: 600 }}>
+              <Icon name="checkCircle" size={16} /> Datos restaurados correctamente
+            </div>
+          )}
+          {status === 'error' && (
+            <div style={{ fontSize: 13.5, color: 'var(--bad)' }}>{errMsg}</div>
+          )}
+        </div>
+      </Card>
+      <Card>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16 }}>
+          <div style={{ width: 42, height: 42, borderRadius: 11, background: 'var(--surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+            <Icon name="sparkle" size={20} style={{ color: 'var(--ink-3)' }} />
+          </div>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 5 }}>Datos de demo incluidos</div>
+            <div style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.65 }}>
+              <strong>4 módulos</strong>: Bienvenida, Políticas, Beneficios y Tecnología y seguridad digital.<br />
+              <strong>8 usuarios</strong>: 1 administradora (Dana) y 7 estudiantes con distintos niveles de progreso.<br />
+              <strong>Entregas variadas</strong>: tests MC aprobados y suspendidos, respuestas abiertas pendientes de calificación y archivos subidos.
+            </div>
+          </div>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
 /* ---------- helpers ---------- */
 function learnerStats(state: AppState, userId: string) {
   const user = state.users.find((u) => u.id === userId);

@@ -1,9 +1,19 @@
 import { sql } from './db';
 import type { AppState, Module, User, ModuleItem, Progress, Results, TestResult } from '@/types';
+import crypto from 'crypto';
 
 /* ---------- helpers ---------- */
 export function uid(prefix = 'id') {
-  return prefix + '_' + Math.random().toString(36).slice(2, 9);
+  // Use the cryptographic UUID as the random portion to avoid Math.random() (CWE-338)
+  return prefix + '_' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+}
+
+/* ---------- schema once per process instance ---------- */
+let _schemaReady = false;
+export async function ensureSchemaOnce() {
+  if (_schemaReady) return;
+  await ensureSchema();
+  _schemaReady = true;
 }
 
 /* ---------- fetch full state ---------- */
@@ -182,6 +192,7 @@ export async function seedDatabase() {
   const modWelcomeId = 'mod_welcome';
   const modPoliciesId = 'mod_policies';
   const modBenefitsId = 'mod_benefits';
+  const modTechId = 'mod_tech';
 
   // Modules
   await sql`INSERT INTO modules (id, title, emoji, color, published, landing) VALUES
@@ -190,7 +201,9 @@ export async function seedDatabase() {
     (${modPoliciesId}, 'Políticas y conducta laboral', '📋', '#7c3aed', true,
      ${JSON.stringify({ title: 'Políticas y conducta laboral', tagline: 'Las reglas que nos mantienen como un gran lugar para trabajar', intro: '## Política de empresa\n\nEstas políticas te protegen a ti y a tus colegas. Las mantenemos breves y humanas.' })}),
     (${modBenefitsId}, 'Beneficios y nómina', '⭐', '#059669', true,
-     ${JSON.stringify({ title: 'Beneficios esenciales', tagline: 'Cobra correctamente y aprovecha al máximo tus ventajas', intro: '## Tus beneficios\n\nUna guía rápida para inscribirte en los beneficios y entender tu nómina.' })})
+     ${JSON.stringify({ title: 'Beneficios esenciales', tagline: 'Cobra correctamente y aprovecha al máximo tus ventajas', intro: '## Tus beneficios\n\nUna guía rápida para inscribirte en los beneficios y entender tu nómina.' })}),
+    (${modTechId}, 'Tecnología y seguridad digital', '🔒', '#dc2626', true,
+     ${JSON.stringify({ title: 'Tecnología y seguridad digital', tagline: 'Protege tu cuenta y trabaja con las herramientas correctas', intro: '## Seguridad digital\n\nEste módulo cubre las políticas y mejores prácticas de seguridad informática en Northwind. Completarlo es obligatorio antes de tu primera semana.' })})
   `;
 
   // Items — mod_welcome
@@ -221,10 +234,41 @@ export async function seedDatabase() {
     ('tst_conduct_mc', ${modPoliciesId}, 1, 'mc', 'Evaluación de conducta',
      ${JSON.stringify({ passPct: 80, questions: [{ text: '¿Con quién puedes plantear una preocupación?', options: ['Solo tu responsable', 'Responsable, People Ops o línea anónima', 'Con nadie', 'Solo RR. HH. por correo'], correct: 1 }, { text: 'Las represalias contra quien plantea una preocupación son:', options: ['Permitidas si se justifican', 'Nunca toleradas', 'Decisión del responsable', 'Toleradas una vez'], correct: 1 }] })})`;
 
+  // Items — mod_policies (extra)
+  await sql`INSERT INTO module_items (id, module_id, position, type, title, lesson) VALUES
+    ('les_harassment', ${modPoliciesId}, 2, 'lesson', 'Política anti-acoso',
+     ${JSON.stringify({ videoUrl: '', body: '# Política anti-acoso\n\nNorthwind tiene **cero tolerancia** hacia el acoso de cualquier tipo — verbal, físico o digital.\n\n## Qué constituye acoso\n- Comentarios ofensivos sobre identidad personal\n- Contacto físico no deseado\n- Mensajes o imágenes inapropiados\n\n## Cómo reportarlo\nContacta a People Ops (people@northwind.com) o usa la línea anónima. Todas las denuncias son confidenciales.' })})`;
+  await sql`INSERT INTO module_items (id, module_id, position, type, title, open_config) VALUES
+    ('tst_conduct_open', ${modPoliciesId}, 3, 'open', 'Escenario: ¿qué harías?',
+     ${JSON.stringify({ prompt: 'Un colega te cuenta que recibe mensajes incómodos de otro compañero en el chat de trabajo, pero tiene miedo de denunciarlo. ¿Cómo le aconsejarías actuar y qué recursos le ofrecerías?', maxScore: 10 })})`;
+
   // Items — mod_benefits
   await sql`INSERT INTO module_items (id, module_id, position, type, title, lesson) VALUES
     ('les_benefits', ${modBenefitsId}, 0, 'lesson', 'Tus beneficios de un vistazo',
      ${JSON.stringify({ videoUrl: '', body: '# Tus beneficios de un vistazo\n\n## Salud\nMédico, dental y de visión — Northwind cubre el **90%** de las primas.\n\n## Vacaciones\n- PTO **ilimitado**\n- 12 días festivos\n- 16 semanas de permiso parental remunerado\n\n## Jubilación\nPlan 401(k) con **aportación equivalente del 4%**.' })})`;
+  await sql`INSERT INTO module_items (id, module_id, position, type, title, mc_config) VALUES
+    ('tst_benefits_mc', ${modBenefitsId}, 1, 'mc', 'Evaluación de beneficios',
+     ${JSON.stringify({ passPct: 70, questions: [{ text: '¿Qué porcentaje de las primas de salud cubre Northwind?', options: ['50%', '75%', '90%', '100%'], correct: 2 }, { text: '¿Cuántas semanas de permiso parental ofrece Northwind?', options: ['8 semanas', '12 semanas', '16 semanas', '20 semanas'], correct: 2 }, { text: '¿Cuánto aporta Northwind al plan 401(k)?', options: ['2%', '4%', '6%', 'No aporta'], correct: 1 }] })})`;
+  await sql`INSERT INTO module_items (id, module_id, position, type, title, file_config) VALUES
+    ('tst_benefits_form', ${modBenefitsId}, 2, 'file', 'Entrega: formulario de inscripción',
+     ${JSON.stringify({ instructions: 'Descarga y completa el formulario de inscripción de beneficios. Fírmalo y súbelo en PDF.', maxScore: 5, accept: '.pdf,.png,.jpg,.jpeg' })})`;
+
+  // Items — mod_tech
+  await sql`INSERT INTO module_items (id, module_id, position, type, title, lesson) VALUES
+    ('les_passwords', ${modTechId}, 0, 'lesson', 'Contraseñas y autenticación',
+     ${JSON.stringify({ videoUrl: '', body: '# Contraseñas y autenticación\n\n## Reglas de contraseñas en Northwind\n- Mínimo **14 caracteres**\n- Usa un **gestor de contraseñas** (1Password está disponible para todos)\n- Nunca reutilices contraseñas\n\n## Autenticación de dos factores (2FA)\nObligatoria en todas las cuentas corporativas. Usa la app Okta Verify.\n\n> Si sospechas que tu cuenta fue comprometida, notifica a Security (security@northwind.com) de inmediato.' })})`;
+  await sql`INSERT INTO module_items (id, module_id, position, type, title, lesson) VALUES
+    ('les_phishing', ${modTechId}, 1, 'lesson', 'Phishing y ingeniería social',
+     ${JSON.stringify({ videoUrl: '', body: '# Phishing y ingeniería social\n\n## Señales de alerta\n- Urgencia inusual ("¡actúa ahora!")\n- Remitente desconocido con dominio parecido al real\n- Links que no coinciden con la URL real\n- Solicitudes de credenciales por correo\n\n## Qué hacer\n1. **No hagas clic** en links sospechosos\n2. Reenvía el correo a security@northwind.com\n3. Si hiciste clic accidentalmente, notifica al equipo de seguridad\n\n## Regla de oro\nNorthwind **nunca** te pedirá tu contraseña por correo o chat.' })})`;
+  await sql`INSERT INTO module_items (id, module_id, position, type, title, mc_config) VALUES
+    ('tst_tech_mc', ${modTechId}, 2, 'mc', 'Evaluación de seguridad digital',
+     ${JSON.stringify({ passPct: 80, questions: [{ text: '¿Cuántos caracteres mínimo debe tener una contraseña en Northwind?', options: ['8', '10', '12', '14'], correct: 3, explanation: 'Las contraseñas deben tener al menos 14 caracteres.' }, { text: '¿Qué gestor de contraseñas provee Northwind?', options: ['LastPass', '1Password', 'Bitwarden', 'Dashlane'], correct: 1 }, { text: 'Si recibes un correo sospechoso, debes:', options: ['Ignorarlo', 'Reenviarlo a security@northwind.com', 'Borrarlo sin más', 'Contestarlo pidiendo más información'], correct: 1 }, { text: 'La 2FA (autenticación de dos factores) en Northwind es:', options: ['Opcional', 'Recomendada pero no obligatoria', 'Obligatoria en todas las cuentas corporativas', 'Solo para administradores'], correct: 2 }] })})`;
+  await sql`INSERT INTO module_items (id, module_id, position, type, title, open_config) VALUES
+    ('tst_tech_open', ${modTechId}, 3, 'open', 'Caso de estudio: incidente de seguridad',
+     ${JSON.stringify({ prompt: 'Describes un correo electrónico que recibiste de "IT Support" pidiendo que hagas clic en un enlace para "verificar tu cuenta". El enlace lleva a una página muy similar a la de Okta pero con una URL ligeramente distinta. ¿Qué pasos seguirías?', maxScore: 10 })})`;
+  await sql`INSERT INTO module_items (id, module_id, position, type, title, file_config) VALUES
+    ('tst_tech_cert', ${modTechId}, 4, 'file', 'Entrega: confirmación de configuración 2FA',
+     ${JSON.stringify({ instructions: 'Toma una captura de pantalla de tu app Okta Verify con 2FA activo y súbela aquí como confirmación de que completaste la configuración.', maxScore: 5, accept: '.pdf,.png,.jpg,.jpeg' })})`;
 
   // Users
   const users = [
@@ -234,6 +278,8 @@ export async function seedDatabase() {
     { id: 'u_priya', name: 'Priya Sharma', email: 'priya@northwind.com', title: 'Diseñadora de Producto', role: 'learner', color: '#c2410c' },
     { id: 'u_tom', name: 'Tom Becker', email: 'tom@northwind.com', title: 'Especialista de Soporte', role: 'learner', color: '#15803d' },
     { id: 'u_lena', name: 'Lena Ortiz', email: 'lena@northwind.com', title: 'Gerente de Marketing', role: 'learner', color: '#be123c' },
+    { id: 'u_carlos', name: 'Carlos Mendez', email: 'carlos@northwind.com', title: 'Analista de Datos', role: 'learner', color: '#d97706' },
+    { id: 'u_sara', name: 'Sara Nilsson', email: 'sara@northwind.com', title: 'Gerente de Proyectos', role: 'learner', color: '#7c3aed' },
   ];
   for (const u of users) {
     await sql`INSERT INTO users (id, name, email, title, role, color) VALUES (${u.id}, ${u.name}, ${u.email}, ${u.title}, ${u.role}, ${u.color})`;
@@ -241,11 +287,13 @@ export async function seedDatabase() {
 
   // Assignments
   const assignments: [string, string][] = [
-    ['u_maya', modWelcomeId], ['u_maya', modPoliciesId], ['u_maya', modBenefitsId],
-    ['u_jonah', modWelcomeId], ['u_jonah', modPoliciesId],
-    ['u_priya', modWelcomeId], ['u_priya', modBenefitsId],
-    ['u_tom', modWelcomeId],
-    ['u_lena', modWelcomeId], ['u_lena', modPoliciesId], ['u_lena', modBenefitsId],
+    ['u_maya', modWelcomeId], ['u_maya', modPoliciesId], ['u_maya', modBenefitsId], ['u_maya', modTechId],
+    ['u_jonah', modWelcomeId], ['u_jonah', modPoliciesId], ['u_jonah', modTechId],
+    ['u_priya', modWelcomeId], ['u_priya', modBenefitsId], ['u_priya', modTechId],
+    ['u_tom', modWelcomeId], ['u_tom', modPoliciesId], ['u_tom', modTechId],
+    ['u_lena', modWelcomeId], ['u_lena', modPoliciesId], ['u_lena', modBenefitsId], ['u_lena', modTechId],
+    ['u_carlos', modWelcomeId], ['u_carlos', modPoliciesId], ['u_carlos', modTechId],
+    ['u_sara', modWelcomeId], ['u_sara', modBenefitsId], ['u_sara', modTechId],
   ];
   for (const [userId, modId] of assignments) {
     await sql`INSERT INTO user_module_assignments (user_id, module_id) VALUES (${userId}, ${modId}) ON CONFLICT DO NOTHING`;
@@ -253,40 +301,91 @@ export async function seedDatabase() {
 
   // Progress
   const progressItems: [string, string, string][] = [
+    // Maya — welcome complete, partial policies, started tech
     ['u_maya', modWelcomeId, 'les_about'], ['u_maya', modWelcomeId, 'les_values'],
     ['u_maya', modWelcomeId, 'tst_values_mc'], ['u_maya', modWelcomeId, 'les_tools'],
-    ['u_maya', modWelcomeId, 'tst_setup_open'],
+    ['u_maya', modWelcomeId, 'tst_setup_open'], ['u_maya', modWelcomeId, 'tst_signed_policy'],
+    ['u_maya', modPoliciesId, 'les_conduct'], ['u_maya', modPoliciesId, 'tst_conduct_mc'],
+    ['u_maya', modTechId, 'les_passwords'], ['u_maya', modTechId, 'les_phishing'],
+    // Jonah — partial welcome, partial tech
     ['u_jonah', modWelcomeId, 'les_about'], ['u_jonah', modWelcomeId, 'les_values'],
     ['u_jonah', modWelcomeId, 'tst_values_mc'],
+    ['u_jonah', modTechId, 'les_passwords'],
+    // Priya — most of welcome, started tech
     ['u_priya', modWelcomeId, 'les_about'], ['u_priya', modWelcomeId, 'les_values'],
     ['u_priya', modWelcomeId, 'tst_values_mc'], ['u_priya', modWelcomeId, 'les_tools'],
+    ['u_priya', modWelcomeId, 'tst_setup_open'],
+    ['u_priya', modTechId, 'les_passwords'], ['u_priya', modTechId, 'les_phishing'],
+    ['u_priya', modTechId, 'tst_tech_mc'],
+    // Tom — just started
     ['u_tom', modWelcomeId, 'les_about'],
+    ['u_tom', modPoliciesId, 'les_conduct'],
+    // Lena — welcome complete, good progress across modules
     ['u_lena', modWelcomeId, 'les_about'], ['u_lena', modWelcomeId, 'les_values'],
     ['u_lena', modWelcomeId, 'tst_values_mc'], ['u_lena', modWelcomeId, 'les_tools'],
     ['u_lena', modWelcomeId, 'tst_setup_open'], ['u_lena', modWelcomeId, 'tst_signed_policy'],
-    ['u_lena', modPoliciesId, 'les_conduct'],
+    ['u_lena', modPoliciesId, 'les_conduct'], ['u_lena', modPoliciesId, 'tst_conduct_mc'],
+    ['u_lena', modBenefitsId, 'les_benefits'], ['u_lena', modBenefitsId, 'tst_benefits_mc'],
+    ['u_lena', modTechId, 'les_passwords'], ['u_lena', modTechId, 'les_phishing'],
+    ['u_lena', modTechId, 'tst_tech_mc'],
+    // Carlos — new hire, just started
+    ['u_carlos', modWelcomeId, 'les_about'], ['u_carlos', modWelcomeId, 'les_values'],
+    ['u_carlos', modTechId, 'les_passwords'],
+    // Sara — completed welcome, started tech
+    ['u_sara', modWelcomeId, 'les_about'], ['u_sara', modWelcomeId, 'les_values'],
+    ['u_sara', modWelcomeId, 'tst_values_mc'], ['u_sara', modWelcomeId, 'les_tools'],
+    ['u_sara', modWelcomeId, 'tst_setup_open'],
+    ['u_sara', modTechId, 'les_passwords'], ['u_sara', modTechId, 'les_phishing'],
   ];
   for (const [userId, modId, itemId] of progressItems) {
     await sql`INSERT INTO learner_progress (user_id, module_id, item_id, completed_at) VALUES (${userId}, ${modId}, ${itemId}, to_timestamp(${(now - day * 3) / 1000})) ON CONFLICT DO NOTHING`;
   }
 
   // Test results
+  // Maya
   await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total) VALUES
     (${uid('r')}, 'u_maya', 'tst_values_mc', 'mc', to_timestamp(${(now - day * 2) / 1000}), '[1,1,2,1]', 100, true, 4, 4)`;
   await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, answer_text, grade, feedback, graded_at) VALUES
     (${uid('r')}, 'u_maya', 'tst_setup_open', 'open', to_timestamp(${(now - day) / 1000}), 'Quiero lanzar mi primera funcionalidad en 90 días.', 9, 'Gran objetivo.', to_timestamp(${(now - day / 2) / 1000}))`;
-  await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, file_name, file_size, file_type, grade, feedback) VALUES
-    (${uid('r')}, 'u_maya', 'tst_signed_policy', 'file', to_timestamp(${(now - 7200000) / 1000}), 'acuse.pdf', 184320, 'application/pdf', NULL, '')`;
+  await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, file_name, file_size, file_type, grade, feedback, graded_at) VALUES
+    (${uid('r')}, 'u_maya', 'tst_signed_policy', 'file', to_timestamp(${(now - 7200000) / 1000}), 'acuse_firmado.pdf', 184320, 'application/pdf', 5, '¡Gracias Maya!', to_timestamp(${(now - 3600000) / 1000}))`;
   await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total) VALUES
-    (${uid('r')}, 'u_jonah', 'tst_values_mc', 'mc', to_timestamp(${(now - day * 2) / 1000}), '[1,0,2,0]', 50, false, 2, 4)`;
+    (${uid('r')}, 'u_maya', 'tst_conduct_mc', 'mc', to_timestamp(${(now - day) / 1000}), '[1,1]', 100, true, 2, 2)`;
+  // Jonah
+  await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total) VALUES
+    (${uid('r')}, 'u_jonah', 'tst_values_mc', 'mc', to_timestamp(${(now - day * 3) / 1000}), '[1,0,2,0]', 50, false, 2, 4)`;
+  await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total) VALUES
+    (${uid('r')}, 'u_jonah', 'tst_values_mc', 'mc', to_timestamp(${(now - day * 2) / 1000}), '[1,1,2,1]', 100, true, 4, 4)`;
+  await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, answer_text) VALUES
+    (${uid('r')}, 'u_jonah', 'tst_conduct_open', 'open', to_timestamp(${(now - 3600000) / 1000}), 'Le diría que hable primero con su responsable directo y que sepa que People Ops también puede ayudarle. Existe la línea anónima si no se siente cómodo. Le acompañaría en el proceso.')`;
+  // Priya
   await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total) VALUES
     (${uid('r')}, 'u_priya', 'tst_values_mc', 'mc', to_timestamp(${(now - day * 2) / 1000}), '[1,1,2,1]', 100, true, 4, 4)`;
   await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, answer_text, grade, feedback) VALUES
     (${uid('r')}, 'u_priya', 'tst_setup_open', 'open', to_timestamp(${(now - 3600000) / 1000}), 'Rediseñar el flujo de alta de transportistas.', NULL, '')`;
+  await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total) VALUES
+    (${uid('r')}, 'u_priya', 'tst_tech_mc', 'mc', to_timestamp(${(now - day) / 1000}), '[3,1,1,2]', 100, true, 4, 4)`;
+  await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, answer_text) VALUES
+    (${uid('r')}, 'u_priya', 'tst_tech_open', 'open', to_timestamp(${(now - 7200000) / 1000}), 'Primero no haría clic en ningún enlace. Verificaría el remitente y la URL. Reenviaría el correo a security@northwind.com y esperaría instrucciones. Si hubiera hecho clic, lo notificaría de inmediato.')`;
+  // Lena
   await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total) VALUES
     (${uid('r')}, 'u_lena', 'tst_values_mc', 'mc', to_timestamp(${(now - day * 2) / 1000}), '[1,1,2,1]', 100, true, 4, 4)`;
   await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, answer_text, grade, feedback, graded_at) VALUES
     (${uid('r')}, 'u_lena', 'tst_setup_open', 'open', to_timestamp(${(now - day * 2) / 1000}), 'Lanzar una campaña de marketing de principio a fin.', 8, 'Me encanta.', to_timestamp(${(now - day) / 1000}))`;
   await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, file_name, file_size, file_type, grade, feedback, graded_at, archived, archived_at) VALUES
     (${uid('r')}, 'u_lena', 'tst_signed_policy', 'file', to_timestamp(${(now - day * 2) / 1000}), 'acuse.pdf', 96000, 'application/pdf', 5, '¡Recibido!', to_timestamp(${(now - day) / 1000}), true, to_timestamp(${(now - day + 3600000) / 1000}))`;
+  await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total) VALUES
+    (${uid('r')}, 'u_lena', 'tst_conduct_mc', 'mc', to_timestamp(${(now - day) / 1000}), '[1,1]', 100, true, 2, 2)`;
+  await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total) VALUES
+    (${uid('r')}, 'u_lena', 'tst_benefits_mc', 'mc', to_timestamp(${(now - day) / 1000}), '[2,2,1]', 100, true, 3, 3)`;
+  await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total) VALUES
+    (${uid('r')}, 'u_lena', 'tst_tech_mc', 'mc', to_timestamp(${(now - 3600000) / 1000}), '[3,1,1,2]', 100, true, 4, 4)`;
+  // Carlos
+  await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total) VALUES
+    (${uid('r')}, 'u_carlos', 'tst_values_mc', 'mc', to_timestamp(${(now - 3600000) / 1000}), '[0,1,2,0]', 50, false, 2, 4)`;
+  // Sara
+  await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total) VALUES
+    (${uid('r')}, 'u_sara', 'tst_values_mc', 'mc', to_timestamp(${(now - day) / 1000}), '[1,1,2,1]', 100, true, 4, 4)`;
+  await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, answer_text) VALUES
+    (${uid('r')}, 'u_sara', 'tst_setup_open', 'open', to_timestamp(${(now - 7200000) / 1000}), 'Mi objetivo es liderar la planificación del Q3 y asegurarme de que todos los equipos tengan visibilidad clara del estado de sus proyectos.')`;
 }

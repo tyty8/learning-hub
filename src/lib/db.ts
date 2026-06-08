@@ -11,7 +11,9 @@ function getSql() {
   return _sql;
 }
 
-// Tagged-template proxy so callers use sql`...` normally
+// Tagged-template proxy so callers use sql`...` normally.
+// Methods (e.g. sql.transaction) are bound to the underlying instance so `this`
+// is correct when Neon internally invokes them.
 export const sql: NeonQueryFunction<false, false> = new Proxy(
   function () {} as unknown as NeonQueryFunction<false, false>,
   {
@@ -19,7 +21,12 @@ export const sql: NeonQueryFunction<false, false> = new Proxy(
       return (getSql() as unknown as (...a: unknown[]) => unknown)(...args);
     },
     get(_t, prop) {
-      return (getSql() as unknown as Record<string | symbol, unknown>)[prop];
+      const underlying = getSql() as unknown as Record<string | symbol, unknown>;
+      const val = underlying[prop];
+      if (typeof val === 'function') {
+        return (val as (...a: unknown[]) => unknown).bind(underlying);
+      }
+      return val;
     },
   }
 );

@@ -5,8 +5,13 @@ import type { AppState, Module, ModuleItem, User, ModuleProgress } from '@/types
 
 const STATE_KEY = '/api/state';
 
+function redirectToLogin() {
+  if (typeof window !== 'undefined') window.location.href = '/login';
+}
+
 async function fetcher(url: string) {
   const res = await fetch(url);
+  if (res.status === 401) { redirectToLogin(); throw new Error('Unauthorized'); }
   if (!res.ok) throw new Error('Failed to fetch state');
   return res.json();
 }
@@ -14,7 +19,7 @@ async function fetcher(url: string) {
 export function useAppState() {
   const { data, error, isLoading } = useSWR<AppState>(STATE_KEY, fetcher, {
     revalidateOnFocus: false,
-    dedupingInterval: 500,
+    dedupingInterval: 2000,
   });
   return { state: data, error, isLoading };
 }
@@ -29,7 +34,11 @@ async function api(path: string, method = 'GET', body?: unknown) {
     headers: body ? { 'Content-Type': 'application/json' } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
+  if (res.status === 401) { redirectToLogin(); throw new Error('Unauthorized'); }
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error((data as { error?: string }).error || `API error: ${res.status}`);
+  }
   return res.json();
 }
 
@@ -43,12 +52,18 @@ export function moduleProgress(state: AppState, userId: string, modId: string): 
   return { pct: total ? Math.round((done / total) * 100) : 0, done, total, mod };
 }
 
-export function curLearner(state: AppState, currentLearnerId: string): User {
-  return state.users.find((u) => u.id === currentLearnerId) || state.users.find((u) => u.role === 'learner')!;
+export function curLearner(state: AppState, currentLearnerId: string): User | undefined {
+  return state.users.find((u) => u.id === currentLearnerId) ?? state.users.find((u) => u.role === 'learner');
 }
 
 /* ---------- actions ---------- */
 export const LC = {
+  // Auth
+  logout: async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    redirectToLogin();
+  },
+
   // Users
   addUser: async (u: { name: string; email?: string; title?: string }) => {
     await api('/api/users', 'POST', u);
@@ -120,30 +135,24 @@ export const LC = {
     await revalidate();
   },
 
-  // Results
+  // Results — scoring is now calculated server-side
   submitMC: async (userId: string, moduleId: string, test: ModuleItem, answers: number[]) => {
-    const questions = test.mc!.questions;
-    let correct = 0;
-    questions.forEach((q, i) => { if (answers[i] === q.correct) correct++; });
-    const scorePct = Math.round((correct / questions.length) * 100);
-    const passed = scorePct >= test.mc!.passPct;
     await api('/api/results', 'POST', {
-      userId, moduleId, itemId: test.id, kind: 'mc',
-      answers, scorePct, passed, correctCount: correct, total: questions.length,
+      userId, moduleId, itemId: test.id, kind: 'mc', answers,
     });
     await revalidate();
   },
   submitOpen: async (userId: string, moduleId: string, test: ModuleItem, answerText: string) => {
     await api('/api/results', 'POST', {
-      userId, moduleId, itemId: test.id, kind: 'open',
-      answerText, maxScore: test.open!.maxScore,
+      userId, moduleId, itemId: test.id, kind: 'open', answerText,
+      maxScore: test.open?.maxScore,
     });
     await revalidate();
   },
   submitFile: async (userId: string, moduleId: string, test: ModuleItem, fileMeta: { fileName: string; fileSize: number; fileType: string; fileUrl?: string }) => {
     await api('/api/results', 'POST', {
       userId, moduleId, itemId: test.id, kind: 'file',
-      ...fileMeta, maxScore: test.file!.maxScore,
+      ...fileMeta, maxScore: test.file?.maxScore,
     });
     await revalidate();
   },
@@ -167,6 +176,11 @@ export const LC = {
     const form = new FormData();
     form.append('file', file);
     const res = await fetch('/api/upload', { method: 'POST', body: form });
+    if (res.status === 401) { redirectToLogin(); throw new Error('Unauthorized'); }
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error((data as { error?: string }).error || 'Upload failed');
+    }
     const { url } = await res.json();
     return url;
   },

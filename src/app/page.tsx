@@ -1,12 +1,12 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Icon, Button, Avatar, Badge, Modal, SearchInput, Segmented, Field, Input } from '@/components/ui';
-import { AdminDashboard, UsersPage, ModulesList, GradingPage } from '@/components/admin';
+import { Icon, Button, Avatar, Modal, SearchInput, Segmented, Field, Input } from '@/components/ui';
+import { AdminDashboard, UsersPage, ModulesList, GradingPage, SettingsPage } from '@/components/admin';
 import { AdminModuleEditor } from '@/components/editor';
 import { LearnerHome, LearnerModuleLanding, LearnerPlayer } from '@/components/learner';
 import { ReportsPage } from '@/components/reports';
-import { useAppState } from '@/lib/store';
+import { useAppState, LC } from '@/lib/store';
 import type { AppState, User } from '@/types';
 
 /* ---------- boot / error screens ---------- */
@@ -26,7 +26,7 @@ function ErrorScreen({ message, onRetry }: { message: string; onRetry: () => voi
 }
 
 /* ---------- Sidebar nav items ---------- */
-type AdminPage = 'dashboard' | 'users' | 'modules' | 'editor' | 'grade' | 'reports';
+type AdminPage = 'dashboard' | 'users' | 'modules' | 'editor' | 'grade' | 'reports' | 'settings';
 type LearnerPage = 'home' | 'module-landing' | 'player';
 
 const ADMIN_NAV: Array<{ key: AdminPage; label: string; icon: string }> = [
@@ -35,6 +35,7 @@ const ADMIN_NAV: Array<{ key: AdminPage; label: string; icon: string }> = [
   { key: 'modules', label: 'Módulos', icon: 'modules' },
   { key: 'grade', label: 'Calificaciones', icon: 'grade' },
   { key: 'reports', label: 'Informes', icon: 'chart' },
+  { key: 'settings', label: 'Ajustes', icon: 'settings' },
 ];
 
 const LEARNER_NAV: Array<{ key: string; label: string; icon: string }> = [
@@ -157,6 +158,7 @@ function TopBar({ role, adminPage, learnerPage, modTitle, onReset }: { role: str
     editor: modTitle || 'Editor de módulo',
     grade: 'Calificaciones',
     reports: 'Informes',
+    settings: 'Ajustes',
     home: 'Mis módulos',
     'module-landing': modTitle || 'Módulo',
     player: modTitle || 'Módulo',
@@ -168,24 +170,16 @@ function TopBar({ role, adminPage, learnerPage, modTitle, onReset }: { role: str
       <button onClick={onReset} title="Restablecer datos demo" style={{ border: 'none', background: 'none', color: 'var(--ink-3)', display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer', padding: '6px 10px', borderRadius: 7 }}>
         <Icon name="refresh" size={15} />Demo
       </button>
+      <button onClick={() => LC.logout()} title="Cerrar sesión" style={{ border: 'none', background: 'none', color: 'var(--ink-3)', display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer', padding: '6px 10px', borderRadius: 7 }}>
+        <Icon name="x" size={15} />Salir
+      </button>
     </div>
   );
-}
-
-/* ---------- Seed gate ---------- */
-async function seedIfEmpty(state: AppState): Promise<boolean> {
-  if (state.users.length === 0 && state.modules.length === 0) {
-    const res = await fetch('/api/seed', { method: 'POST' });
-    return res.ok;
-  }
-  return false;
 }
 
 /* ---------- Main App ---------- */
 export default function App() {
   const { state, error, isLoading } = useAppState();
-  const [seeding, setSeeding] = useState(false);
-  const [seeded, setSeeded] = useState(false);
 
   // Role and nav state
   const [role, setRole] = useState<'admin' | 'learner'>('admin');
@@ -196,26 +190,14 @@ export default function App() {
   const [currentItemId, setCurrentItemId] = useState<string | null>(null);
   const [currentLearnerId, setCurrentLearnerId] = useState<string>('');
 
-  // Seed on first load if empty
+  // Initialise the learner picker once state loads
   useEffect(() => {
-    if (!state || seeded || seeding) return;
-    if (state.users.length === 0) {
-      setSeeding(true);
-      seedIfEmpty(state).then((didSeed) => {
-        if (didSeed) {
-          setSeeded(true);
-          window.location.reload();
-        }
-        setSeeding(false);
-      });
-    }
-    if (!currentLearnerId && state.users.length > 0) {
-      const firstLearner = state.users.find((u) => u.role === 'learner');
-      if (firstLearner) setCurrentLearnerId(firstLearner.id);
-    }
-  }, [state, seeded, seeding, currentLearnerId]);
+    if (!state || currentLearnerId) return;
+    const firstLearner = state.users.find((u) => u.role === 'learner');
+    if (firstLearner) setCurrentLearnerId(firstLearner.id);
+  }, [state, currentLearnerId]);
 
-  if (isLoading || seeding) return <Boot />;
+  if (isLoading) return <Boot />;
   if (error) return <ErrorScreen message={String(error)} onRetry={() => window.location.reload()} />;
   if (!state) return <Boot />;
 
@@ -245,8 +227,7 @@ export default function App() {
 
   async function handleReset() {
     if (!confirm('¿Restablecer todos los datos al estado inicial?')) return;
-    await fetch('/api/seed', { method: 'DELETE' });
-    await fetch('/api/seed', { method: 'POST' });
+    await LC.factoryReset();
     window.location.reload();
   }
 
@@ -279,6 +260,7 @@ export default function App() {
               {adminPage === 'editor' && currentModId && <AdminModuleEditor state={state} moduleId={currentModId} onBack={() => adminNav('modules')} />}
               {adminPage === 'grade' && <GradingPage state={state} />}
               {adminPage === 'reports' && <ReportsPage state={state} />}
+              {adminPage === 'settings' && <SettingsPage />}
             </>
           )}
           {role === 'learner' && learner && (

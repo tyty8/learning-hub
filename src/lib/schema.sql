@@ -1,25 +1,26 @@
 -- ============================================================
 -- Learning Center schema
--- Run this once on your Neon Postgres database
+-- Kept in sync with ensureSchema() in src/lib/data.ts
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  email TEXT NOT NULL,
-  title TEXT NOT NULL DEFAULT '',
+  email TEXT DEFAULT '',
+  title TEXT DEFAULT '',
   role TEXT NOT NULL DEFAULT 'learner',
-  color TEXT NOT NULL DEFAULT '#1f6feb',
+  color TEXT DEFAULT '#1f6feb',
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS modules (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
-  subtitle TEXT NOT NULL DEFAULT '',
-  category TEXT NOT NULL DEFAULT 'Incorporación',
-  est_minutes INTEGER NOT NULL DEFAULT 10,
-  landing JSONB NOT NULL DEFAULT '{}',
+  emoji TEXT DEFAULT '📘',
+  color TEXT DEFAULT '#1f6feb',
+  archived BOOLEAN NOT NULL DEFAULT FALSE,
+  published BOOLEAN NOT NULL DEFAULT FALSE,
+  landing JSONB DEFAULT '{}',
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -34,11 +35,8 @@ CREATE TABLE IF NOT EXISTS module_items (
   module_id TEXT NOT NULL REFERENCES modules(id) ON DELETE CASCADE,
   position INTEGER NOT NULL DEFAULT 0,
   type TEXT NOT NULL,
-  title TEXT NOT NULL,
-  duration_min INTEGER NOT NULL DEFAULT 0,
-  video JSONB DEFAULT '{"kind":"none","youtubeId":"","label":""}',
-  markdown TEXT DEFAULT '',
-  test_type TEXT,
+  title TEXT NOT NULL DEFAULT '',
+  lesson JSONB,
   mc_config JSONB,
   open_config JSONB,
   file_config JSONB
@@ -69,7 +67,6 @@ CREATE TABLE IF NOT EXISTS test_results (
   file_type TEXT,
   file_url TEXT,
   grade INTEGER,
-  max_score INTEGER,
   feedback TEXT DEFAULT '',
   graded_at TIMESTAMPTZ,
   archived BOOLEAN NOT NULL DEFAULT FALSE,
