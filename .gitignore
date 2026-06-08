@@ -14,3 +14,9 @@ npm-debug.log*
 
 # vercel
 .vercel
+
+# typescript
+tsconfig.tsbuildinfo
+
+# claude artifacts
+claude-review.md
