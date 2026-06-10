@@ -1,17 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sql } from '@/lib/db';
 import { requireAdmin } from '@/lib/session';
+import { readJson, schemas } from '@/lib/validate';
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string; itemId: string }> }) {
   const auth = requireAdmin(req);
   if (auth instanceof NextResponse) return auth;
   try {
     const { id: moduleId, itemId } = await params;
-    const body = await req.json() as { dir?: number };
-    const dir = body.dir;
-    if (dir !== -1 && dir !== 1) {
-      return NextResponse.json({ error: 'dir must be -1 or 1' }, { status: 400 });
-    }
+    const { data, error } = await readJson(req, schemas.itemMove);
+    if (error) return error;
+    const dir = data.dir;
 
     const items = await sql`SELECT id, position FROM module_items WHERE module_id = ${moduleId} ORDER BY position ASC`;
     const idx = items.findIndex((r) => r.id === itemId);

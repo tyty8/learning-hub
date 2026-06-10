@@ -42,6 +42,10 @@ const ICONS: Record<string, string> = {
   restore: 'M3 4v6h6M3.5 9a9 9 1 1-1.5 5',
   chart: 'M3 3v18h18M8 17V10M13 17V5M18 17v-9',
   filter: 'M3 5h18M6 12h12M10 19h4',
+  bell: 'M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0',
+  printer: 'M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z',
+  calendar: 'M3 5h18v16H3zM16 3v4M8 3v4M3 11h18',
+  send: 'M22 2L11 13M22 2l-7 20-4-9-9-4z',
 };
 
 interface IconProps { name: string; size?: number; stroke?: number; style?: CSSProperties; className?: string; }
@@ -328,6 +332,38 @@ export function TabBar({ tabs, active, onChange }: { tabs: [string, string, stri
           {active === k && <div style={{ position: 'absolute', left: 8, right: 8, bottom: 0, height: 2.5, background: 'var(--accent)', borderRadius: 3 }} />}
         </button>
       ))}
+    </div>
+  );
+}
+
+/* ---------- Skeleton ---------- */
+export function Skeleton({ w = '100%', h = 14, r = 7, style }: { w?: number | string; h?: number; r?: number; style?: CSSProperties }) {
+  return <div className="skeleton" style={{ width: w, height: h, borderRadius: r, ...style }} />;
+}
+
+/** Full-page placeholder shown while the app state loads for the first time. */
+export function AppSkeleton() {
+  return (
+    <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
+      <div style={{ width: 220, flex: 'none', borderRight: '1px solid var(--border)', background: 'var(--surface)', padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <Skeleton w={140} h={32} r={9} />
+        {[...Array(6)].map((_, i) => <Skeleton key={i} h={34} r={9} />)}
+      </div>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+        <div style={{ height: 56, borderBottom: '1px solid var(--border)', background: 'var(--surface)', display: 'flex', alignItems: 'center', paddingInline: 24 }}>
+          <Skeleton w={180} h={20} />
+        </div>
+        <div style={{ flex: 1, padding: 24, display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 1000, width: '100%', margin: '0 auto' }}>
+          <div style={{ display: 'flex', gap: 14 }}>
+            {[...Array(4)].map((_, i) => <Skeleton key={i} h={110} r={14} style={{ flex: 1 }} />)}
+          </div>
+          <Skeleton h={220} r={14} />
+          <div style={{ display: 'flex', gap: 20 }}>
+            <Skeleton h={240} r={14} style={{ flex: 1 }} />
+            <Skeleton h={240} r={14} style={{ flex: 1 }} />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

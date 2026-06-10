@@ -4,9 +4,12 @@ import { NextRequest, NextResponse } from 'next/server';
 export interface SessionData {
   userId: string;
   role: 'admin' | 'learner';
+  /** Unix epoch seconds after which the token is no longer valid. */
+  exp?: number;
 }
 
-const COOKIE = 'lc_sid';
+export const SESSION_COOKIE = 'lc_sid';
+const COOKIE = SESSION_COOKIE;
 const MAX_AGE = 7 * 24 * 60 * 60; // 7 days in seconds
 
 function secret(): string {
@@ -20,7 +23,8 @@ function sign(payload: string): string {
 }
 
 export function encodeSession(data: SessionData): string {
-  const payload = Buffer.from(JSON.stringify(data)).toString('base64url');
+  const withExp: SessionData = { ...data, exp: data.exp ?? Math.floor(Date.now() / 1000) + MAX_AGE };
+  const payload = Buffer.from(JSON.stringify(withExp)).toString('base64url');
   return `${payload}.${sign(payload)}`;
 }
 
@@ -34,7 +38,11 @@ export function decodeSession(token: string): SessionData | null {
     const actual = Buffer.from(sig, 'base64url');
     if (expected.length !== actual.length) return null;
     if (!crypto.timingSafeEqual(expected, actual)) return null;
-    return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as SessionData;
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as SessionData;
+    // Tokens must carry an expiry; reject missing or elapsed ones so a leaked
+    // cookie value cannot be replayed indefinitely.
+    if (!data.exp || data.exp < Math.floor(Date.now() / 1000)) return null;
+    return data;
   } catch {
     return null;
   }

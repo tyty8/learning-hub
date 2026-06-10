@@ -76,3 +76,37 @@ a { color: var(--accent); text-decoration: none; }
 
 .boot { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
 .boot .ring { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+
+/* skeleton loading */
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.skeleton {
+  background: linear-gradient(90deg, var(--surface-2) 25%, oklch(0.965 0.004 255) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+/* certificate print mode: only the certificate is visible on paper */
+@media print {
+  body * { visibility: hidden !important; }
+  .certificate-print, .certificate-print * { visibility: visible !important; }
+  .certificate-print {
+    position: fixed !important;
+    inset: 0 !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+}
+
+/* guided tour */
+.tour-backdrop { position: fixed; inset: 0; z-index: 400; }
+.tour-spot {
+  position: fixed; z-index: 401; border-radius: 12px;
+  box-shadow: 0 0 0 9999px rgba(15, 23, 42, .55), 0 0 0 3px var(--accent);
+  pointer-events: none; transition: all .25s cubic-bezier(.2,.8,.2,1);
+}
+.tour-tip {
+  position: fixed; z-index: 402; width: 300px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--sh-3);
+  padding: 18px; animation: pop .2s ease;
+}

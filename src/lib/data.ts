@@ -22,22 +22,28 @@ export async function fetchState(): Promise<AppState> {
     sql`SELECT id, name, email, title, role, color FROM users ORDER BY role DESC, name ASC`,
     sql`SELECT id, title, emoji, color, archived, published, landing FROM modules ORDER BY created_at ASC`,
     sql`SELECT id, module_id, position, type, title, lesson, mc_config, open_config, file_config FROM module_items ORDER BY module_id, position ASC`,
-    sql`SELECT user_id, module_id FROM user_module_assignments`,
+    sql`SELECT user_id, module_id, EXTRACT(EPOCH FROM due_at)*1000 AS due_at FROM user_module_assignments`,
     sql`SELECT user_id, module_id, item_id FROM learner_progress`,
     sql`SELECT id, user_id, item_id, kind, EXTRACT(EPOCH FROM submitted_at)*1000 AS submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total, answer_text, file_name, file_size, file_type, file_url, grade, feedback, EXTRACT(EPOCH FROM graded_at)*1000 AS graded_at, archived, EXTRACT(EPOCH FROM archived_at)*1000 AS archived_at FROM test_results`,
   ]);
 
-  // Build assigned map
+  // Build assigned map (+ optional due dates)
   const assignedMap: Record<string, string[]> = {};
+  const dueMap: Record<string, Record<string, number>> = {};
   for (const row of assignRows) {
     if (!assignedMap[row.user_id]) assignedMap[row.user_id] = [];
     assignedMap[row.user_id].push(row.module_id);
+    if (row.due_at) {
+      if (!dueMap[row.user_id]) dueMap[row.user_id] = {};
+      dueMap[row.user_id][row.module_id] = Number(row.due_at);
+    }
   }
 
   const users: User[] = usersRows.map((r) => ({
     id: r.id, name: r.name, email: r.email, title: r.title,
     role: r.role, color: r.color,
     assignedModules: assignedMap[r.id] || [],
+    dueDates: dueMap[r.id] || {},
   }));
 
   // Build items map
@@ -78,6 +84,7 @@ export async function fetchState(): Promise<AppState> {
       submittedAt: r.submitted_at ? Number(r.submitted_at) : undefined,
       grade: r.grade !== null && r.grade !== undefined ? Number(r.grade) : null,
       feedback: r.feedback || '',
+      gradedAt: r.graded_at ? Number(r.graded_at) : undefined,
       archived: r.archived || false,
       archivedAt: r.archived_at ? Number(r.archived_at) : undefined,
     };
@@ -130,9 +137,12 @@ export async function ensureSchema() {
     CREATE TABLE IF NOT EXISTS user_module_assignments (
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       module_id TEXT NOT NULL REFERENCES modules(id) ON DELETE CASCADE,
+      due_at TIMESTAMPTZ,
       PRIMARY KEY (user_id, module_id)
     )
   `;
+  // Migration for databases created before due dates existed
+  await sql`ALTER TABLE user_module_assignments ADD COLUMN IF NOT EXISTS due_at TIMESTAMPTZ`;
   await sql`
     CREATE TABLE IF NOT EXISTS module_items (
       id TEXT PRIMARY KEY,
@@ -193,6 +203,7 @@ export async function seedDatabase() {
   const modPoliciesId = 'mod_policies';
   const modBenefitsId = 'mod_benefits';
   const modTechId = 'mod_tech';
+  const modHybridId = 'mod_hybrid';
 
   // Modules
   await sql`INSERT INTO modules (id, title, emoji, color, published, landing) VALUES
@@ -203,7 +214,9 @@ export async function seedDatabase() {
     (${modBenefitsId}, 'Beneficios y nómina', '⭐', '#059669', true,
      ${JSON.stringify({ title: 'Beneficios esenciales', tagline: 'Cobra correctamente y aprovecha al máximo tus ventajas', intro: '## Tus beneficios\n\nUna guía rápida para inscribirte en los beneficios y entender tu nómina.' })}),
     (${modTechId}, 'Tecnología y seguridad digital', '🔒', '#dc2626', true,
-     ${JSON.stringify({ title: 'Tecnología y seguridad digital', tagline: 'Protege tu cuenta y trabaja con las herramientas correctas', intro: '## Seguridad digital\n\nEste módulo cubre las políticas y mejores prácticas de seguridad informática en Northwind. Completarlo es obligatorio antes de tu primera semana.' })})
+     ${JSON.stringify({ title: 'Tecnología y seguridad digital', tagline: 'Protege tu cuenta y trabaja con las herramientas correctas', intro: '## Seguridad digital\n\nEste módulo cubre las políticas y mejores prácticas de seguridad informática en Northwind. Completarlo es obligatorio antes de tu primera semana.' })}),
+    (${modHybridId}, 'Trabajo híbrido y oficina', '🏢', '#0891b2', false,
+     ${JSON.stringify({ title: 'Trabajo híbrido y oficina', tagline: 'Cómo aprovechar al máximo los días de oficina y los remotos', intro: '## Trabajo híbrido\n\n**Borrador en preparación.** Este módulo explica la política híbrida de Northwind: días núcleo, reserva de escritorios y buenas prácticas de reuniones mixtas.' })})
   `;
 
   // Items — mod_welcome
@@ -270,6 +283,14 @@ export async function seedDatabase() {
     ('tst_tech_cert', ${modTechId}, 4, 'file', 'Entrega: confirmación de configuración 2FA',
      ${JSON.stringify({ instructions: 'Toma una captura de pantalla de tu app Okta Verify con 2FA activo y súbela aquí como confirmación de que completaste la configuración.', maxScore: 5, accept: '.pdf,.png,.jpg,.jpeg' })})`;
 
+  // Items — mod_hybrid (draft module: demos the publish workflow)
+  await sql`INSERT INTO module_items (id, module_id, position, type, title, lesson) VALUES
+    ('les_hybrid_policy', ${modHybridId}, 0, 'lesson', 'La política híbrida de Northwind',
+     ${JSON.stringify({ videoUrl: '', body: '# Política híbrida\n\n## Días núcleo\nMartes y jueves son **días núcleo**: todo el equipo está en la oficina.\n\n## Reserva de escritorio\nReserva tu sitio en la app de oficina antes de las 18:00 del día anterior.\n\n## Reuniones mixtas\n- Una persona remota = reunión remota para todos\n- Cámaras encendidas en reuniones de equipo' })})`;
+  await sql`INSERT INTO module_items (id, module_id, position, type, title, mc_config) VALUES
+    ('tst_hybrid_mc', ${modHybridId}, 1, 'mc', 'Evaluación de trabajo híbrido',
+     ${JSON.stringify({ passPct: 70, questions: [{ text: '¿Cuáles son los días núcleo en Northwind?', options: ['Lunes y miércoles', 'Martes y jueves', 'Miércoles y viernes', 'Todos los días'], correct: 1 }, { text: 'Si una persona asiste en remoto a una reunión:', options: ['Se le graba y la ve después', 'La reunión pasa a ser remota para todos', 'Participa solo por chat', 'No puede participar'], correct: 1 }] })})`;
+
   // Users
   const users = [
     { id: 'u_admin', name: 'Dana Cohen', email: 'dana@northwind.com', title: 'Líder de Operaciones de Personal', role: 'admin', color: '#1f6feb' },
@@ -285,18 +306,19 @@ export async function seedDatabase() {
     await sql`INSERT INTO users (id, name, email, title, role, color) VALUES (${u.id}, ${u.name}, ${u.email}, ${u.title}, ${u.role}, ${u.color})`;
   }
 
-  // Assignments
-  const assignments: [string, string][] = [
-    ['u_maya', modWelcomeId], ['u_maya', modPoliciesId], ['u_maya', modBenefitsId], ['u_maya', modTechId],
-    ['u_jonah', modWelcomeId], ['u_jonah', modPoliciesId], ['u_jonah', modTechId],
-    ['u_priya', modWelcomeId], ['u_priya', modBenefitsId], ['u_priya', modTechId],
-    ['u_tom', modWelcomeId], ['u_tom', modPoliciesId], ['u_tom', modTechId],
-    ['u_lena', modWelcomeId], ['u_lena', modPoliciesId], ['u_lena', modBenefitsId], ['u_lena', modTechId],
-    ['u_carlos', modWelcomeId], ['u_carlos', modPoliciesId], ['u_carlos', modTechId],
-    ['u_sara', modWelcomeId], ['u_sara', modBenefitsId], ['u_sara', modTechId],
+  // Assignments — third element is an optional due date (epoch ms)
+  const assignments: [string, string, number | null][] = [
+    ['u_maya', modWelcomeId, null], ['u_maya', modPoliciesId, now + day * 10], ['u_maya', modBenefitsId, null], ['u_maya', modTechId, now + day * 5],
+    ['u_jonah', modWelcomeId, now - day * 2], ['u_jonah', modPoliciesId, now + day * 2], ['u_jonah', modTechId, now + day * 7],
+    ['u_priya', modWelcomeId, null], ['u_priya', modBenefitsId, now + day * 14], ['u_priya', modTechId, now + day * 5],
+    ['u_tom', modWelcomeId, now + day * 3], ['u_tom', modPoliciesId, now + day * 3], ['u_tom', modTechId, now + day * 12],
+    ['u_lena', modWelcomeId, null], ['u_lena', modPoliciesId, null], ['u_lena', modBenefitsId, null], ['u_lena', modTechId, now + day],
+    ['u_carlos', modWelcomeId, now + day * 4], ['u_carlos', modPoliciesId, now + day * 9], ['u_carlos', modTechId, now - day],
+    ['u_sara', modWelcomeId, null], ['u_sara', modBenefitsId, now + day * 6], ['u_sara', modTechId, now + day * 6],
   ];
-  for (const [userId, modId] of assignments) {
-    await sql`INSERT INTO user_module_assignments (user_id, module_id) VALUES (${userId}, ${modId}) ON CONFLICT DO NOTHING`;
+  for (const [userId, modId, dueAt] of assignments) {
+    await sql`INSERT INTO user_module_assignments (user_id, module_id, due_at)
+      VALUES (${userId}, ${modId}, ${dueAt ? new Date(dueAt).toISOString() : null}) ON CONFLICT DO NOTHING`;
   }
 
   // Progress
@@ -380,9 +402,14 @@ export async function seedDatabase() {
     (${uid('r')}, 'u_lena', 'tst_benefits_mc', 'mc', to_timestamp(${(now - day) / 1000}), '[2,2,1]', 100, true, 3, 3)`;
   await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total) VALUES
     (${uid('r')}, 'u_lena', 'tst_tech_mc', 'mc', to_timestamp(${(now - 3600000) / 1000}), '[3,1,1,2]', 100, true, 4, 4)`;
-  // Carlos
+  // Carlos — includes a low-graded open answer with feedback, ready to demo resubmission
   await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total) VALUES
     (${uid('r')}, 'u_carlos', 'tst_values_mc', 'mc', to_timestamp(${(now - 3600000) / 1000}), '[0,1,2,0]', 50, false, 2, 4)`;
+  await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, answer_text, grade, feedback, graded_at) VALUES
+    (${uid('r')}, 'u_carlos', 'tst_setup_open', 'open', to_timestamp(${(now - day) / 1000}), 'Aprender SQL.', 3, 'Gracias Carlos, pero me gustaría ver un objetivo más concreto: ¿qué quieres lograr con SQL en 90 días y cómo lo medirías? Puedes volver a entregarlo.', to_timestamp(${(now - day / 2) / 1000}))`;
+  // Tom — pending file submission for the grading queue demo
+  await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, file_name, file_size, file_type) VALUES
+    (${uid('r')}, 'u_tom', 'tst_signed_policy', 'file', to_timestamp(${(now - 5400000) / 1000}), 'manual_firmado_tom.pdf', 215040, 'application/pdf')`;
   // Sara
   await sql`INSERT INTO test_results (id, user_id, item_id, kind, submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total) VALUES
     (${uid('r')}, 'u_sara', 'tst_values_mc', 'mc', to_timestamp(${(now - day) / 1000}), '[1,1,2,1]', 100, true, 4, 4)`;

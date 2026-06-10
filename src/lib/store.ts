@@ -16,10 +16,13 @@ async function fetcher(url: string) {
   return res.json();
 }
 
-export function useAppState() {
+export function useAppState(initialState?: AppState | null) {
   const { data, error, isLoading } = useSWR<AppState>(STATE_KEY, fetcher, {
     revalidateOnFocus: false,
     dedupingInterval: 2000,
+    // Server-rendered first paint: the server component passes the state it
+    // already fetched, so the UI renders instantly and revalidates in background.
+    fallbackData: initialState ?? undefined,
   });
   return { state: data, error, isLoading };
 }
@@ -56,6 +59,23 @@ export function curLearner(state: AppState, currentLearnerId: string): User | un
   return state.users.find((u) => u.id === currentLearnerId) ?? state.users.find((u) => u.role === 'learner');
 }
 
+/** Pure helper: returns a new state with one item marked complete. */
+function applyComplete(state: AppState, userId: string, moduleId: string, itemId: string): AppState {
+  const userProgress = state.progress[userId] || {};
+  const entry = userProgress[moduleId] || { completed: [] };
+  if (entry.completed.includes(itemId)) return state;
+  return {
+    ...state,
+    progress: {
+      ...state.progress,
+      [userId]: {
+        ...userProgress,
+        [moduleId]: { ...entry, completed: [...entry.completed, itemId] },
+      },
+    },
+  };
+}
+
 /* ---------- actions ---------- */
 export const LC = {
   // Auth
@@ -79,6 +99,14 @@ export const LC = {
   },
   toggleAssign: async (userId: string, moduleId: string) => {
     await api(`/api/users/${userId}/assign`, 'POST', { moduleId });
+    await revalidate();
+  },
+  setDueDate: async (userId: string, moduleId: string, dueAt: number | null) => {
+    await api(`/api/users/${userId}/assign`, 'PUT', { moduleId, dueAt });
+    await revalidate();
+  },
+  bulkEnroll: async (moduleId: string, userIds: string[], action: 'add' | 'remove') => {
+    await api(`/api/modules/${moduleId}/enroll`, 'POST', { userIds, action });
     await revalidate();
   },
 
@@ -125,10 +153,21 @@ export const LC = {
     await revalidate();
   },
 
-  // Progress
+  // Progress — optimistic: the checkmark appears instantly, then revalidates
   markComplete: async (userId: string, moduleId: string, itemId: string) => {
-    await api('/api/progress', 'POST', { userId, moduleId, itemId });
-    await revalidate();
+    await globalMutate(
+      STATE_KEY,
+      async (current?: AppState) => {
+        await api('/api/progress', 'POST', { userId, moduleId, itemId });
+        return current ? applyComplete(current, userId, moduleId, itemId) : current;
+      },
+      {
+        optimisticData: (current?: AppState) =>
+          current ? applyComplete(current, userId, moduleId, itemId) : (current as unknown as AppState),
+        rollbackOnError: true,
+        revalidate: true,
+      }
+    );
   },
   resetLearnerModule: async (userId: string, moduleId: string) => {
     await api('/api/progress', 'DELETE', { userId, moduleId });

@@ -8,6 +8,8 @@ export interface User {
   role: Role;
   color?: string;
   assignedModules?: string[];
+  /** moduleId -> due date (epoch ms) for assignments that have one. */
+  dueDates?: Record<string, number>;
 }
 
 export interface MCQuestion {
@@ -85,6 +87,7 @@ export interface TestResult {
   // grading
   grade?: number | null;
   feedback?: string;
+  gradedAt?: number;
   archived?: boolean;
   archivedAt?: number;
 }

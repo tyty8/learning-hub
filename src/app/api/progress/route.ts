@@ -1,16 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sql } from '@/lib/db';
 import { requireAuth } from '@/lib/session';
+import { readJson, schemas } from '@/lib/validate';
 
 export async function POST(req: NextRequest) {
   const auth = requireAuth(req);
   if (auth instanceof NextResponse) return auth;
   try {
-    const body = await req.json() as { userId?: string; moduleId?: string; itemId?: string };
-    const { userId, moduleId, itemId } = body;
-    if (!userId || !moduleId || !itemId) {
-      return NextResponse.json({ error: 'userId, moduleId and itemId are required' }, { status: 400 });
-    }
+    const { data, error } = await readJson(req, schemas.progressCreate);
+    if (error) return error;
+    const { userId, moduleId, itemId } = data;
     // Validate the target user exists
     const [user] = await sql`SELECT id FROM users WHERE id = ${userId}`;
     if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
@@ -33,11 +32,9 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
   try {
-    const body = await req.json() as { userId?: string; moduleId?: string };
-    const { userId, moduleId } = body;
-    if (!userId || !moduleId) {
-      return NextResponse.json({ error: 'userId and moduleId are required' }, { status: 400 });
-    }
+    const { data, error } = await readJson(req, schemas.progressDelete);
+    if (error) return error;
+    const { userId, moduleId } = data;
     // Validate user exists
     const [user] = await sql`SELECT id FROM users WHERE id = ${userId}`;
     if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });

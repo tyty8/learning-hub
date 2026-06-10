@@ -3,6 +3,11 @@ import crypto from 'crypto';
 import { sql } from '@/lib/db';
 import { setSessionCookie } from '@/lib/session';
 import { ensureSchemaOnce, seedDatabase } from '@/lib/data';
+import { rateLimit, rateLimitReset } from '@/lib/ratelimit';
+import { readJson, schemas } from '@/lib/validate';
+
+const MAX_ATTEMPTS = 8;
+const WINDOW_MS = 10 * 60 * 1000; // 10 minutes
 
 function constantEq(a: string, b: string): boolean {
   const ha = crypto.createHash('sha256').update(a).digest();
@@ -10,8 +15,21 @@ function constantEq(a: string, b: string): boolean {
   return crypto.timingSafeEqual(ha, hb);
 }
 
+function clientIp(req: NextRequest): string {
+  return req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+}
+
 export async function POST(req: NextRequest) {
   try {
+    const ip = clientIp(req);
+    const limit = rateLimit(`login:${ip}`, MAX_ATTEMPTS, WINDOW_MS);
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { error: `Demasiados intentos. Vuelve a intentarlo en ${Math.max(1, Math.ceil(limit.retryAfter / 60))} min.` },
+        { status: 429, headers: { 'Retry-After': String(limit.retryAfter) } }
+      );
+    }
+
     const adminPassword = process.env.ADMIN_PASSWORD;
     if (!adminPassword) {
       return NextResponse.json(
@@ -20,12 +38,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json().catch(() => ({}));
-    const { password } = body as { password?: string };
+    const { data, error } = await readJson(req, schemas.login);
+    if (error) return error;
 
-    if (!password || !constantEq(password, adminPassword)) {
+    if (!constantEq(data.password, adminPassword)) {
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
+    rateLimitReset(`login:${ip}`);
 
     await ensureSchemaOnce();
 

@@ -1,10 +1,13 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
-import { Icon, Button, Card, Badge, Avatar, ProgressBar, Ring, Input, Textarea, Field, EmptyState, ImagePlaceholder, relTime, fmtBytes } from './ui';
+import React, { useState, useRef, useEffect } from 'react';
+import { Icon, Button, Card, Badge, Avatar, ProgressBar, Ring, Textarea, Field, EmptyState, ImagePlaceholder, fmtBytes } from './ui';
 import type { AppState, User, Module, ModuleItem, TestResult } from '@/types';
 import { LC, moduleProgress } from '@/lib/store';
 import { renderMarkdown } from '@/lib/markdown';
+import { dueInfo } from '@/lib/analytics';
+import { getDraft, setDraft, clearDraft, getLastActivity, setLastActivity } from '@/lib/prefs';
+import { CertificateButton } from './certificate';
 
 /* ---------- helpers ---------- */
 function isDone(state: AppState, userId: string, moduleId: string, itemId: string): boolean {
@@ -15,13 +18,45 @@ function getResult(state: AppState, userId: string, itemId: string): TestResult 
   return state.results?.[userId]?.[itemId];
 }
 
+/* ---------- ContinueBanner ---------- */
+function ContinueBanner({ state, learner, modules, onResume }: { state: AppState; learner: User; modules: Module[]; onResume: (modId: string, itemId: string) => void }) {
+  const [last, setLast] = useState<ReturnType<typeof getLastActivity>>(null);
+  useEffect(() => { setLast(getLastActivity(learner.id)); }, [learner.id]);
+
+  if (!last) return null;
+  const mod = modules.find((m) => m.id === last.moduleId);
+  if (!mod) return null;
+  const mp = moduleProgress(state, learner.id, mod.id);
+  if (mp.pct === 100) return null;
+  // Resume at the saved item if still incomplete, otherwise the first incomplete item
+  const completed = state.progress[learner.id]?.[mod.id]?.completed || [];
+  const target = !completed.includes(last.itemId)
+    ? mod.items.find((it) => it.id === last.itemId)
+    : mod.items.find((it) => !completed.includes(it.id));
+  if (!target) return null;
+
+  return (
+    <Card pad={0} style={{ marginBottom: 22, overflow: 'hidden', border: '1px solid var(--accent-border)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '16px 20px', background: 'var(--accent-soft)' }}>
+        <div style={{ width: 44, height: 44, borderRadius: 11, background: mod.color || 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, flex: 'none' }}>{mod.emoji || '📘'}</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--accent)', letterSpacing: '.05em', textTransform: 'uppercase', marginBottom: 2 }}>Continúa donde lo dejaste</div>
+          <div style={{ fontWeight: 700, fontSize: 15 }}>{mod.title} › {target.title || 'Siguiente elemento'}</div>
+          <div style={{ marginTop: 6, maxWidth: 320 }}><ProgressBar pct={mp.pct} h={6} /></div>
+        </div>
+        <Button icon="play" onClick={() => onResume(mod.id, target.id)}>Continuar</Button>
+      </div>
+    </Card>
+  );
+}
+
 /* ---------- LearnerHome ---------- */
-export function LearnerHome({ state, learner, onOpenModule }: { state: AppState; learner: User; onOpenModule: (modId: string) => void }) {
-  const assigned = state.modules.filter((m) => learner.assignedModules?.includes(m.id) && !m.archived);
+export function LearnerHome({ state, learner, onOpenModule, onOpenItem }: { state: AppState; learner: User; onOpenModule: (modId: string) => void; onOpenItem?: (modId: string, itemId: string) => void }) {
+  const assigned = state.modules.filter((m) => learner.assignedModules?.includes(m.id) && !m.archived && m.published);
   const finished = assigned.filter((m) => moduleProgress(state, learner.id, m.id).pct === 100);
 
   return (
-    <div style={{ maxWidth: 900, margin: '0 auto' }}>
+    <div style={{ maxWidth: 900, margin: '0 auto' }} data-tour="learner-home">
       <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 28 }}>
         <Avatar user={learner} size={48} ring />
         <div>
@@ -40,6 +75,8 @@ export function LearnerHome({ state, learner, onOpenModule }: { state: AppState;
         </div>
       </div>
 
+      {onOpenItem && <ContinueBanner state={state} learner={learner} modules={assigned} onResume={onOpenItem} />}
+
       {assigned.length === 0 ? (
         <EmptyState icon="book" title="Sin módulos asignados" sub="Tu administrador te asignará módulos de formación en breve" />
       ) : (
@@ -47,12 +84,18 @@ export function LearnerHome({ state, learner, onOpenModule }: { state: AppState;
           {assigned.map((mod) => {
             const mp = moduleProgress(state, learner.id, mod.id);
             const done = mp.pct === 100;
+            const due = done ? null : dueInfo(learner.dueDates?.[mod.id]);
             return (
               <Card key={mod.id} pad={0} hover onClick={() => onOpenModule(mod.id)} style={{ overflow: 'hidden', cursor: 'pointer' }}>
-                <div style={{ height: 100, background: mod.color || 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 48, opacity: 0.9 }}>
+                <div style={{ height: 100, background: mod.color || 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 48, opacity: 0.9, position: 'relative' }}>
                   {mod.landing?.heroSrc ? (
                     <img src={mod.landing.heroSrc} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : (mod.emoji || '📘')}
+                  {due && (
+                    <span style={{ position: 'absolute', top: 10, right: 10 }}>
+                      <Badge tone={due.tone === 'good' ? 'neutral' : due.tone} icon="calendar" style={{ background: 'var(--surface)', boxShadow: 'var(--sh-1)' }}>{due.label}</Badge>
+                    </span>
+                  )}
                 </div>
                 <div style={{ padding: 16 }}>
                   <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
@@ -62,6 +105,11 @@ export function LearnerHome({ state, learner, onOpenModule }: { state: AppState;
                   {mod.landing?.tagline && <div style={{ fontSize: 13, color: 'var(--ink-3)', marginBottom: 10, lineHeight: 1.4 }}>{mod.landing.tagline}</div>}
                   <ProgressBar pct={mp.pct} tone={done ? 'good' : 'accent'} />
                   <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 6 }}>{mp.done}/{mp.total} completados · {mp.pct}%</div>
+                  {done && (
+                    <div style={{ marginTop: 10 }}>
+                      <CertificateButton learner={learner} mod={mod} />
+                    </div>
+                  )}
                 </div>
               </Card>
             );
@@ -100,10 +148,15 @@ export function LearnerModuleLanding({ state, learner, mod, onStart, onBack }: {
       </div>
 
       {(firstIncomplete || firstItem) && (
-        <div style={{ marginBottom: 24 }}>
+        <div style={{ marginBottom: 24, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <Button icon="play" size="lg" onClick={() => onStart((firstIncomplete || firstItem!).id)}>
             {mp.pct > 0 ? 'Continuar' : 'Comenzar'} módulo
           </Button>
+          {mp.pct === 100 && <CertificateButton learner={learner} mod={mod} />}
+          {mp.pct < 100 && (() => {
+            const due = dueInfo(learner.dueDates?.[mod.id]);
+            return due ? <Badge tone={due.tone === 'good' ? 'neutral' : due.tone} icon="calendar">{due.label}</Badge> : null;
+          })()}
         </div>
       )}
 
@@ -148,6 +201,12 @@ export function LearnerModuleLanding({ state, learner, mod, onStart, onBack }: {
 /* ---------- LearnerPlayer ---------- */
 export function LearnerPlayer({ state, learner, mod, itemId, onPrev, onNext, onBack }: { state: AppState; learner: User; mod: Module; itemId: string; onPrev: (() => void) | null; onNext: (() => void) | null; onBack: () => void }) {
   const item = mod.items.find((it) => it.id === itemId);
+
+  // Remember the last place this learner was working, for the continue banner
+  useEffect(() => {
+    if (item) setLastActivity(learner.id, mod.id, item.id);
+  }, [learner.id, mod.id, item]);
+
   if (!item) return <EmptyState icon="book" title="Elemento no encontrado" action={<Button onClick={onBack}>Volver</Button>} />;
 
   const done = isDone(state, learner.id, mod.id, item.id);
@@ -301,15 +360,38 @@ function MCPlayer({ state, learner, mod, item, result }: { state: AppState; lear
 
 /* ---------- OpenPlayer ---------- */
 function OpenPlayer({ state, learner, mod, item, result }: { state: AppState; learner: User; mod: Module; item: ModuleItem; result?: TestResult }) {
-  const [answer, setAnswer] = useState(result?.answerText || '');
-  const [submitting, setSubmitting] = useState(false);
   const submitted = result?.kind === 'open';
+  // Resubmission: a graded answer can be reopened and replaced
+  const [editing, setEditing] = useState(false);
+  const [answer, setAnswer] = useState(() => result?.answerText || getDraft(learner.id, item.id));
+  const [submitting, setSubmitting] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(() => !result?.answerText && !!getDraft(learner.id, item.id));
+  const canEdit = !submitted || editing;
+  const graded = submitted && result?.grade != null;
+  const maxScore = item.open?.maxScore || 100;
+  const lowGrade = graded && (result!.grade ?? 0) < maxScore * 0.7;
+
+  // Autosave the draft while typing (only when the field is editable)
+  useEffect(() => {
+    if (!canEdit) return;
+    const t = setTimeout(() => setDraft(learner.id, item.id, answer), 400);
+    return () => clearTimeout(t);
+  }, [answer, canEdit, learner.id, item.id]);
 
   async function handleSubmit() {
     if (!answer.trim() || submitting) return;
     setSubmitting(true);
-    try { await LC.submitOpen(learner.id, mod.id, item, answer); }
-    finally { setSubmitting(false); }
+    try {
+      await LC.submitOpen(learner.id, mod.id, item, answer);
+      clearDraft(learner.id, item.id);
+      setEditing(false);
+      setDraftRestored(false);
+    } finally { setSubmitting(false); }
+  }
+
+  function startResubmit() {
+    setAnswer(result?.answerText || '');
+    setEditing(true);
   }
 
   return (
@@ -323,28 +405,46 @@ function OpenPlayer({ state, learner, mod, item, result }: { state: AppState; le
         </div>
       )}
 
-      {submitted && result?.grade != null && (
-        <div style={{ padding: '14px 18px', background: 'var(--good-soft)', borderRadius: 12, border: '1px solid var(--good)', marginBottom: 20 }}>
-          <div style={{ fontWeight: 700, color: 'var(--good)', marginBottom: 4 }}>Calificada: {result.grade}/{item.open?.maxScore}</div>
-          {result.feedback && <div style={{ fontSize: 14, color: 'var(--ink-2)' }}>{result.feedback}</div>}
+      {graded && !editing && (
+        <div style={{ padding: '14px 18px', background: lowGrade ? 'var(--warn-soft)' : 'var(--good-soft)', borderRadius: 12, border: '1px solid ' + (lowGrade ? 'var(--warn)' : 'var(--good)'), marginBottom: 20 }}>
+          <div style={{ fontWeight: 700, color: lowGrade ? 'var(--warn)' : 'var(--good)', marginBottom: 4 }}>Calificada: {result!.grade}/{maxScore}</div>
+          {result!.feedback && (
+            <div style={{ fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.6 }}>
+              <strong>Comentarios del instructor:</strong> {result!.feedback}
+            </div>
+          )}
+          <div style={{ marginTop: 12 }}>
+            <Button kind="secondary" size="sm" icon="edit" onClick={startResubmit}>Volver a entregar</Button>
+          </div>
         </div>
       )}
-      {submitted && result?.grade == null && (
+      {submitted && result?.grade == null && !editing && (
         <div style={{ padding: '14px 18px', background: 'var(--warn-soft)', borderRadius: 12, border: '1px solid var(--warn)', marginBottom: 20 }}>
           <div style={{ fontWeight: 700, color: 'var(--warn)', marginBottom: 2 }}>Entrega recibida</div>
           <div style={{ fontSize: 13.5, color: 'var(--ink-3)' }}>El instructor revisará tu respuesta pronto</div>
         </div>
       )}
+      {editing && (
+        <div style={{ padding: '12px 16px', background: 'var(--accent-soft)', borderRadius: 10, marginBottom: 16, fontSize: 13.5, color: 'var(--accent)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Icon name="edit" size={15} />Estás editando una nueva entrega. La anterior se reemplazará.
+        </div>
+      )}
+      {draftRestored && canEdit && !editing && answer.trim() && (
+        <div style={{ padding: '10px 14px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, marginBottom: 16, fontSize: 13, color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Icon name="restore" size={14} />Borrador recuperado automáticamente
+        </div>
+      )}
 
       <Field label="Tu respuesta">
-        <Textarea value={answer} onChange={setAnswer} disabled={submitted} placeholder="Escribe tu respuesta aquí…" style={{ minHeight: 180, fontFamily: 'inherit', opacity: submitted ? 0.75 : 1 }} />
+        <Textarea value={answer} onChange={setAnswer} disabled={!canEdit} placeholder="Escribe tu respuesta aquí…" style={{ minHeight: 180, fontFamily: 'inherit', opacity: canEdit ? 1 : 0.75 }} />
       </Field>
 
-      {!submitted && (
-        <div style={{ marginTop: 16 }}>
+      {canEdit && (
+        <div style={{ marginTop: 16, display: 'flex', gap: 10 }}>
           <Button onClick={handleSubmit} disabled={!answer.trim() || submitting} size="lg">
-            {submitting ? 'Enviando…' : 'Entregar respuesta'}
+            {submitting ? 'Enviando…' : editing ? 'Entregar nueva respuesta' : 'Entregar respuesta'}
           </Button>
+          {editing && <Button kind="ghost" onClick={() => setEditing(false)}>Cancelar</Button>}
         </div>
       )}
     </div>
@@ -356,8 +456,10 @@ function FilePlayer({ state, learner, mod, item, result }: { state: AppState; le
   const [file, setFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [editing, setEditing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const submitted = result?.kind === 'file';
+  const submitted = result?.kind === 'file' && !editing;
+  const graded = result?.kind === 'file' && result.grade != null;
 
   async function handleSubmit() {
     if (!file || submitting) return;
@@ -366,6 +468,8 @@ function FilePlayer({ state, learner, mod, item, result }: { state: AppState; le
       let fileUrl: string | undefined;
       try { fileUrl = await LC.uploadFile(file); } catch { /* no blob configured */ }
       await LC.submitFile(learner.id, mod.id, item, { fileName: file.name, fileSize: file.size, fileType: file.type, fileUrl });
+      setEditing(false);
+      setFile(null);
     } finally { setSubmitting(false); }
   }
 
@@ -386,19 +490,36 @@ function FilePlayer({ state, learner, mod, item, result }: { state: AppState; le
         </div>
       )}
 
-      {submitted && result?.grade != null && (
+      {submitted && graded && (
         <div style={{ padding: '14px 18px', background: 'var(--good-soft)', borderRadius: 12, border: '1px solid var(--good)', marginBottom: 20 }}>
-          <div style={{ fontWeight: 700, color: 'var(--good)', marginBottom: 4 }}>Calificada: {result.grade}/{item.file?.maxScore}</div>
-          {result.feedback && <div style={{ fontSize: 14, color: 'var(--ink-2)' }}>{result.feedback}</div>}
+          <div style={{ fontWeight: 700, color: 'var(--good)', marginBottom: 4 }}>Calificada: {result!.grade}/{item.file?.maxScore}</div>
+          {result!.feedback && (
+            <div style={{ fontSize: 14, color: 'var(--ink-2)' }}>
+              <strong>Comentarios del instructor:</strong> {result!.feedback}
+            </div>
+          )}
+        </div>
+      )}
+
+      {editing && (
+        <div style={{ padding: '12px 16px', background: 'var(--accent-soft)', borderRadius: 10, marginBottom: 16, fontSize: 13.5, color: 'var(--accent)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Icon name="edit" size={15} />Estás subiendo una nueva entrega. La anterior se reemplazará.
         </div>
       )}
 
       {submitted ? (
-        <div style={{ padding: '16px 18px', background: 'var(--warn-soft)', borderRadius: 12, border: '1px solid var(--warn)' }}>
-          {result?.grade == null && <div style={{ fontWeight: 700, color: 'var(--warn)', marginBottom: 6 }}>Archivo entregado — pendiente de revisión</div>}
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
-            <Icon name="file" size={16} />{result?.fileName} <span style={{ color: 'var(--ink-3)' }}>{fmtBytes(result?.fileSize)}</span>
+        <div>
+          <div style={{ padding: '16px 18px', background: 'var(--warn-soft)', borderRadius: 12, border: '1px solid var(--warn)' }}>
+            {result?.grade == null && <div style={{ fontWeight: 700, color: 'var(--warn)', marginBottom: 6 }}>Archivo entregado — pendiente de revisión</div>}
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+              <Icon name="file" size={16} />{result?.fileName} <span style={{ color: 'var(--ink-3)' }}>{fmtBytes(result?.fileSize)}</span>
+            </div>
           </div>
+          {graded && (
+            <div style={{ marginTop: 14 }}>
+              <Button kind="secondary" size="sm" icon="upload" onClick={() => setEditing(true)}>Entregar otro archivo</Button>
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -419,10 +540,11 @@ function FilePlayer({ state, learner, mod, item, result }: { state: AppState; le
             )}
             <input ref={inputRef} type="file" accept={item.file?.accept} style={{ display: 'none' }} onChange={(e) => e.target.files?.[0] && setFile(e.target.files[0])} />
           </div>
-          {file && (
+          {(file || editing) && (
             <div style={{ marginTop: 14, display: 'flex', gap: 10 }}>
-              <Button onClick={handleSubmit} disabled={submitting} size="lg">{submitting ? 'Subiendo…' : 'Entregar archivo'}</Button>
-              <Button kind="ghost" onClick={() => setFile(null)}>Cambiar archivo</Button>
+              {file && <Button onClick={handleSubmit} disabled={submitting} size="lg">{submitting ? 'Subiendo…' : 'Entregar archivo'}</Button>}
+              {file && <Button kind="ghost" onClick={() => setFile(null)}>Cambiar archivo</Button>}
+              {editing && <Button kind="ghost" onClick={() => { setEditing(false); setFile(null); }}>Cancelar</Button>}
             </div>
           )}
         </>

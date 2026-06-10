@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Icon, Button, Card, Badge, Avatar, ProgressBar, Ring, Input, Textarea, Field, Modal, SearchInput, Segmented, SectionTitle, EmptyState, relTime, fmtBytes, TabBar } from './ui';
-import type { AppState, User, Module, ModuleItem, TestResult } from '@/types';
-import { LC, moduleProgress, useAppState } from '@/lib/store';
-import { renderMarkdown } from '@/lib/markdown';
+import { Icon, Button, Card, Badge, Avatar, ProgressBar, Input, Field, Modal, SearchInput, Segmented, SectionTitle, EmptyState, relTime } from './ui';
+import type { AppState, User } from '@/types';
+import { LC, moduleProgress } from '@/lib/store';
+import { learnerStats, pendingSubmissions, dueInfo } from '@/lib/analytics';
+import { setTourDone } from '@/lib/prefs';
 
 /* ---------- SettingsPage ---------- */
 export function SettingsPage() {
@@ -61,48 +62,31 @@ export function SettingsPage() {
           <div>
             <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 5 }}>Datos de demo incluidos</div>
             <div style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.65 }}>
-              <strong>4 módulos</strong>: Bienvenida, Políticas, Beneficios y Tecnología y seguridad digital.<br />
-              <strong>8 usuarios</strong>: 1 administradora (Dana) y 7 estudiantes con distintos niveles de progreso.<br />
-              <strong>Entregas variadas</strong>: tests MC aprobados y suspendidos, respuestas abiertas pendientes de calificación y archivos subidos.
+              <strong>5 módulos</strong>: Bienvenida, Políticas, Beneficios, Tecnología y seguridad digital, y un borrador de Trabajo híbrido.<br />
+              <strong>8 usuarios</strong>: 1 administradora (Dana) y 7 estudiantes con distintos niveles de progreso y fechas límite variadas.<br />
+              <strong>Entregas variadas</strong>: tests MC aprobados y suspendidos, respuestas abiertas pendientes y calificadas con comentarios, y archivos subidos.
             </div>
           </div>
         </div>
       </Card>
+      <Card style={{ marginTop: 16 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <div style={{ width: 42, height: 42, borderRadius: 11, background: 'var(--accent-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+            <Icon name="eye" size={20} style={{ color: 'var(--accent)' }} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 5 }}>Tour guiado</div>
+            <div style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.65 }}>
+              Vuelve a mostrar el recorrido de bienvenida en ambas vistas la próxima vez que las abras.
+            </div>
+          </div>
+          <Button kind="secondary" onClick={() => { setTourDone('admin', false); setTourDone('learner', false); window.location.reload(); }}>
+            Reiniciar tour
+          </Button>
+        </div>
+      </Card>
     </div>
   );
-}
-
-/* ---------- helpers ---------- */
-function learnerStats(state: AppState, userId: string) {
-  const user = state.users.find((u) => u.id === userId);
-  const assigned = state.modules.filter((m) => user?.assignedModules?.includes(m.id));
-  let totalItems = 0, doneItems = 0, score = 0, graded = 0;
-  assigned.forEach((m) => {
-    const mp = moduleProgress(state, userId, m.id);
-    totalItems += mp.total; doneItems += mp.done;
-  });
-  const results = Object.values(state.results?.[userId] || {});
-  results.forEach((r) => {
-    if (r.grade != null) { score += r.grade; graded++; }
-  });
-  const avgScore = graded ? Math.round(score / graded) : null;
-  const pct = totalItems ? Math.round((doneItems / totalItems) * 100) : 0;
-  return { assigned, pct, doneItems, totalItems, avgScore, results };
-}
-
-function pendingSubmissions(state: AppState) {
-  const subs: Array<{ result: TestResult; user: User; item: ModuleItem; module: Module }> = [];
-  Object.entries(state.results || {}).forEach(([userId, items]) => {
-    const user = state.users.find((u) => u.id === userId);
-    if (!user) return;
-    Object.values(items).forEach((r) => {
-      if (r.archived || r.grade != null) return;
-      const mod = state.modules.find((m) => m.items.some((it) => it.id === r.itemId));
-      const item = mod?.items.find((it) => it.id === r.itemId);
-      if (mod && item) subs.push({ result: r, user, item, module: mod });
-    });
-  });
-  return subs.sort((a, b) => (b.result.submittedAt || 0) - (a.result.submittedAt || 0));
 }
 
 /* ---------- StatCard ---------- */
@@ -323,13 +307,30 @@ function UserDetail({ state, user, onNav }: { state: AppState; user: User; onNav
             {state.modules.map((mod) => {
               const assigned = user.assignedModules?.includes(mod.id);
               const mp = moduleProgress(state, user.id, mod.id);
+              const dueAt = user.dueDates?.[mod.id];
+              const due = dueInfo(dueAt);
               return (
                 <div key={mod.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', background: 'var(--surface-2)', borderRadius: 10, border: '1px solid var(--border)', opacity: mod.archived ? 0.6 : 1 }}>
                   <div style={{ fontSize: 20 }}>{mod.emoji || '📘'}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: 14 }}>{mod.title}</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 14 }}>
+                      {mod.title}
+                      {due && mp.pct < 100 && <Badge tone={due.tone === 'good' ? 'neutral' : due.tone}>{due.label}</Badge>}
+                    </div>
                     {assigned && <ProgressBar pct={mp.pct} h={5} />}
                   </div>
+                  {assigned && (
+                    <input
+                      type="date"
+                      title="Fecha límite"
+                      value={dueAt ? new Date(dueAt).toISOString().slice(0, 10) : ''}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        LC.setDueDate(user.id, mod.id, v ? new Date(v + 'T23:59:59').getTime() : null);
+                      }}
+                      style={{ padding: '5px 8px', fontSize: 12.5, border: '1px solid var(--border-strong)', borderRadius: 7, background: 'var(--surface)', color: dueAt ? 'var(--ink)' : 'var(--ink-3)', fontFamily: 'inherit' }}
+                    />
+                  )}
                   <div style={{ fontSize: 12.5, color: 'var(--ink-3)', width: 50, textAlign: 'right' }}>{assigned ? mp.pct + '%' : ''}</div>
                   <Button kind={assigned ? 'danger' : 'soft'} size="sm" onClick={() => LC.toggleAssign(user.id, mod.id)}>
                     {assigned ? 'Quitar' : 'Asignar'}
@@ -398,141 +399,5 @@ export function ModulesList({ state, onNav }: { state: AppState; onNav: (page: s
         {shown.length === 0 && <EmptyState icon="modules" title="Sin módulos" sub={filter === 'archived' ? 'No hay módulos archivados' : 'Crea tu primer módulo de formación'} action={filter === 'active' ? <Button icon="plus" onClick={handleAdd}>Nuevo módulo</Button> : undefined} />}
       </div>
     </div>
-  );
-}
-
-/* ---------- GradingPage ---------- */
-export function GradingPage({ state }: { state: AppState }) {
-  const [tab, setTab] = useState<'pending' | 'graded'>('pending');
-  const pending = pendingSubmissions(state);
-  const graded: Array<{ result: TestResult; user: User; item: ModuleItem; module: Module }> = [];
-  Object.entries(state.results || {}).forEach(([userId, items]) => {
-    const user = state.users.find((u) => u.id === userId);
-    if (!user) return;
-    Object.values(items).forEach((r) => {
-      if (r.grade == null || r.archived) return;
-      const mod = state.modules.find((m) => m.items.some((it) => it.id === r.itemId));
-      const item = mod?.items.find((it) => it.id === r.itemId);
-      if (mod && item) graded.push({ result: r, user, item, module: mod });
-    });
-  });
-
-  const shown = tab === 'pending' ? pending : graded;
-
-  return (
-    <div style={{ maxWidth: 860, margin: '0 auto' }}>
-      <SectionTitle kicker="Evaluaciones" title="Calificaciones">
-        <Segmented value={tab} onChange={(v) => setTab(v as 'pending' | 'graded')} options={[
-          { value: 'pending', label: 'Pendientes', count: pending.length },
-          { value: 'graded', label: 'Calificadas' },
-        ]} />
-      </SectionTitle>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {shown.map(({ result, user, item, module: mod }) => (
-          <GradeRow key={result.id} result={result} user={user} item={item} module={mod} />
-        ))}
-        {shown.length === 0 && <EmptyState icon="grade" title={tab === 'pending' ? '¡Todo calificado!' : 'Sin calificaciones'} sub={tab === 'pending' ? 'No hay entregas pendientes de revisión' : 'Las entregas calificadas aparecerán aquí'} />}
-      </div>
-    </div>
-  );
-}
-
-/* ---------- GradeRow ---------- */
-function GradeRow({ result, user, item, module: mod }: { result: TestResult; user: User; item: ModuleItem; module: Module }) {
-  const [open, setOpen] = useState(false);
-  const [gradeVal, setGradeVal] = useState(String(result.grade ?? ''));
-  const [feedback, setFeedback] = useState(result.feedback || '');
-  const [saving, setSaving] = useState(false);
-  const maxScore = item.open?.maxScore || item.file?.maxScore || 100;
-  const pending = result.grade == null;
-
-  async function handleGrade() {
-    const n = parseInt(gradeVal);
-    if (isNaN(n) || n < 0 || n > maxScore) return;
-    setSaving(true);
-    try {
-      await LC.gradeSubmission(user.id, item.id, n, feedback);
-      setOpen(false);
-    } finally { setSaving(false); }
-  }
-
-  return (
-    <>
-      <Card pad={16} style={{ cursor: 'pointer' }} hover onClick={() => setOpen(true)}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <Avatar user={user} size={38} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontWeight: 700, fontSize: 14.5 }}>{user.name}</div>
-            <div style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{mod.title} › {item.title}</div>
-          </div>
-          <div style={{ textAlign: 'right' }}>
-            {pending ? <Badge tone="warn">Pendiente</Badge> : <Badge tone="good">{result.grade}/{maxScore}</Badge>}
-            <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 3 }}>{relTime(result.submittedAt)}</div>
-          </div>
-          <Icon name="chevR" size={16} style={{ color: 'var(--ink-3)' }} />
-        </div>
-
-        {result.kind === 'open' && result.answerText && (
-          <div style={{ marginTop: 10, padding: '10px 12px', background: 'var(--surface-2)', borderRadius: 8, fontSize: 13.5, color: 'var(--ink-2)', borderLeft: '3px solid var(--border-strong)', fontStyle: 'italic', overflow: 'hidden', maxHeight: 56, WebkitLineClamp: 2, display: '-webkit-box', WebkitBoxOrient: 'vertical' }}>
-            {result.answerText}
-          </div>
-        )}
-        {result.kind === 'file' && result.fileName && (
-          <div style={{ marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 7, padding: '6px 12px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 13 }}>
-            <Icon name="file" size={14} />{result.fileName}<span style={{ color: 'var(--ink-3)' }}>{fmtBytes(result.fileSize)}</span>
-          </div>
-        )}
-      </Card>
-
-      <Modal open={open} onClose={() => setOpen(false)} title={'Calificar: ' + item.title} width={600}
-        footer={
-          <>
-            <Button kind="ghost" onClick={() => LC.archiveSubmission(user.id, item.id, true).then(() => setOpen(false))}>Archivar</Button>
-            <Button kind="ghost" onClick={() => setOpen(false)}>Cerrar</Button>
-            <Button onClick={handleGrade} disabled={saving}>{saving ? 'Guardando…' : 'Guardar calificación'}</Button>
-          </>
-        }>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Avatar user={user} size={42} />
-            <div>
-              <div style={{ fontWeight: 700 }}>{user.name}</div>
-              <div style={{ fontSize: 13, color: 'var(--ink-3)' }}>{relTime(result.submittedAt)}</div>
-            </div>
-          </div>
-
-          {result.kind === 'open' && (
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-3)', marginBottom: 8 }}>RESPUESTA</div>
-              <div style={{ padding: 14, background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, lineHeight: 1.65, fontSize: 14.5, whiteSpace: 'pre-wrap' }}>{result.answerText}</div>
-            </div>
-          )}
-          {result.kind === 'file' && result.fileName && (
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-3)', marginBottom: 8 }}>ARCHIVO ENTREGADO</div>
-              <a href={result.fileUrl} target="_blank" rel="noopener" style={{ display: 'inline-flex', alignItems: 'center', gap: 9, padding: '10px 16px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, color: 'var(--ink)', fontSize: 14, fontWeight: 600 }}>
-                <Icon name="download" size={16} />{result.fileName}<span style={{ color: 'var(--ink-3)' }}>{fmtBytes(result.fileSize)}</span>
-              </a>
-            </div>
-          )}
-
-          {item.open?.prompt && (
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-3)', marginBottom: 6 }}>PREGUNTA</div>
-              <div style={{ fontSize: 14, color: 'var(--ink-2)', fontStyle: 'italic' }}>{item.open.prompt}</div>
-            </div>
-          )}
-
-          <div style={{ display: 'flex', gap: 14 }}>
-            <Field label={`Puntuación (máx. ${maxScore})`} style={{ width: 140 }}>
-              <Input value={gradeVal} onChange={setGradeVal} type="number" min={0} max={maxScore} />
-            </Field>
-            <Field label="Retroalimentación" style={{ flex: 1 }}>
-              <Textarea value={feedback} onChange={setFeedback} placeholder="Comentarios para el estudiante…" style={{ minHeight: 80 }} />
-            </Field>
-          </div>
-        </div>
-      </Modal>
-    </>
   );
 }

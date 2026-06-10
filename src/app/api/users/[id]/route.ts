@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sql } from '@/lib/db';
 import { requireAdmin } from '@/lib/session';
+import { readJson, schemas } from '@/lib/validate';
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = requireAdmin(req);
   if (auth instanceof NextResponse) return auth;
   try {
     const { id } = await params;
-    const body = await req.json();
-    const { name, email, title, color } = body as Record<string, string | undefined>;
+    const { data, error } = await readJson(req, schemas.userUpdate);
+    if (error) return error;
+    const { name, email, title, color } = data;
     await sql`UPDATE users SET
       name  = COALESCE(${name  ?? null}, name),
       email = COALESCE(${email ?? null}, email),

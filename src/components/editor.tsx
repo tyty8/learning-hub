@@ -241,20 +241,58 @@ function FileEditor({ mod, item }: { mod: Module; item: ModuleItem }) {
   );
 }
 
-/* ---------- PeopleTab (assign users) ---------- */
+/* ---------- PeopleTab (assign users, with bulk selection) ---------- */
 function PeopleTab({ mod, state }: { mod: Module; state: AppState }) {
   const modId = mod.id;
   const learners = state.users.filter((u) => u.role === 'learner');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+
+  const enrolled = learners.filter((u) => u.assignedModules?.includes(modId)).length;
+  const allSelected = selected.size === learners.length && learners.length > 0;
+
+  function toggleSel(id: string) {
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setSelected(next);
+  }
+
+  async function bulk(action: 'add' | 'remove') {
+    if (selected.size === 0 || busy) return;
+    setBusy(true);
+    try {
+      await LC.bulkEnroll(modId, [...selected], action);
+      setSelected(new Set());
+    } finally { setBusy(false); }
+  }
+
   return (
     <div>
-      <div style={{ fontSize: 14, color: 'var(--ink-3)', marginBottom: 16 }}>
-        {learners.filter((u) => u.assignedModules?.includes(modId)).length} de {learners.length} estudiantes inscritos
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
+        <div style={{ fontSize: 14, color: 'var(--ink-3)', flex: 1 }}>
+          {enrolled} de {learners.length} estudiantes inscritos
+        </div>
+        <Button kind="ghost" size="sm" onClick={() => setSelected(allSelected ? new Set() : new Set(learners.map((u) => u.id)))}>
+          {allSelected ? 'Deseleccionar todos' : 'Seleccionar todos'}
+        </Button>
+        {selected.size > 0 && (
+          <>
+            <Button kind="soft" size="sm" icon="plus" disabled={busy} onClick={() => bulk('add')}>
+              Inscribir ({selected.size})
+            </Button>
+            <Button kind="danger" size="sm" icon="x" disabled={busy} onClick={() => bulk('remove')}>
+              Quitar ({selected.size})
+            </Button>
+          </>
+        )}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {learners.map((u) => {
           const assigned = u.assignedModules?.includes(modId);
+          const isSel = selected.has(u.id);
           return (
-            <div key={u.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 14px', background: 'var(--surface-2)', borderRadius: 10, border: '1px solid var(--border)' }}>
+            <div key={u.id} onClick={() => toggleSel(u.id)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 14px', background: isSel ? 'var(--accent-soft)' : 'var(--surface-2)', borderRadius: 10, border: '1px solid ' + (isSel ? 'var(--accent)' : 'var(--border)'), cursor: 'pointer' }}>
+              <input type="checkbox" checked={isSel} onChange={() => toggleSel(u.id)} onClick={(e) => e.stopPropagation()} style={{ width: 16, height: 16, accentColor: 'var(--accent)', cursor: 'pointer' }} />
               <div style={{ width: 34, height: 34, borderRadius: '50%', background: u.color || 'var(--accent)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 14 }}>
                 {u.name.slice(0, 1).toUpperCase()}
               </div>
@@ -262,7 +300,8 @@ function PeopleTab({ mod, state }: { mod: Module; state: AppState }) {
                 <div style={{ fontWeight: 600, fontSize: 14 }}>{u.name}</div>
                 <div style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{u.title || u.email || 'Estudiante'}</div>
               </div>
-              <Button kind={assigned ? 'danger' : 'soft'} size="sm" onClick={() => LC.toggleAssign(u.id, modId)}>
+              {assigned && <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--good)', display: 'inline-flex', alignItems: 'center', gap: 4 }}><Icon name="check" size={13} stroke={2.5} />Inscrito</span>}
+              <Button kind={assigned ? 'danger' : 'soft'} size="sm" onClick={(e) => { e.stopPropagation(); LC.toggleAssign(u.id, modId); }}>
                 {assigned ? 'Quitar' : 'Inscribir'}
               </Button>
             </div>
@@ -345,7 +384,7 @@ function ModuleHeader({ mod }: { mod: Module }) {
 
 /* ---------- AdminModuleEditor ---------- */
 type MainTab = 'landing' | 'content' | 'people' | 'settings';
-export function AdminModuleEditor({ state, moduleId, onBack }: { state: AppState; moduleId: string; onBack: () => void }) {
+export function AdminModuleEditor({ state, moduleId, onBack, onPreview }: { state: AppState; moduleId: string; onBack: () => void; onPreview?: () => void }) {
   const mod = state.modules.find((m) => m.id === moduleId);
   const [tab, setTab] = useState<MainTab>('content');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(mod?.items[0]?.id || null);
@@ -372,6 +411,16 @@ export function AdminModuleEditor({ state, moduleId, onBack }: { state: AppState
         </button>
         <span style={{ color: 'var(--border-strong)' }}>/</span>
         <ModuleHeader mod={mod} />
+        {onPreview && (
+          <Button kind="secondary" size="sm" icon="eye" onClick={onPreview}>Vista de estudiante</Button>
+        )}
+        <Button
+          kind={mod.published ? 'secondary' : 'primary'}
+          size="sm"
+          onClick={() => LC.updateModule(modId, { published: !mod.published })}
+        >
+          {mod.published ? 'Despublicar' : 'Publicar'}
+        </Button>
       </div>
 
       <TabBar tabs={[['landing', 'Landing', 'image'], ['content', 'Contenido', 'list'], ['people', 'Personas', 'users'], ['settings', 'Ajustes', 'settings']]} active={tab} onChange={(k) => setTab(k as MainTab)} />

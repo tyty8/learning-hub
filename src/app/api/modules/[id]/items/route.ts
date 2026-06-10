@@ -2,19 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { sql } from '@/lib/db';
 import { uid } from '@/lib/data';
 import { requireAdmin } from '@/lib/session';
-
-const VALID_TYPES = new Set(['lesson', 'mc', 'open', 'file']);
+import { readJson, schemas } from '@/lib/validate';
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = requireAdmin(req);
   if (auth instanceof NextResponse) return auth;
   try {
     const { id: moduleId } = await params;
-    const body = await req.json() as { type?: string };
-    const itemType = body.type;
-    if (!itemType || !VALID_TYPES.has(itemType)) {
-      return NextResponse.json({ error: 'Invalid item type' }, { status: 400 });
-    }
+    const { data, error } = await readJson(req, schemas.itemCreate);
+    if (error) return error;
+    const itemType = data.type;
 
     const [{ max_pos }] = await sql`SELECT COALESCE(MAX(position), -1) AS max_pos FROM module_items WHERE module_id = ${moduleId}`;
     const pos = Number(max_pos) + 1;

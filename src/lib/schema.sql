@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS modules (
 CREATE TABLE IF NOT EXISTS user_module_assignments (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   module_id TEXT NOT NULL REFERENCES modules(id) ON DELETE CASCADE,
+  due_at TIMESTAMPTZ,
   PRIMARY KEY (user_id, module_id)
 );
 

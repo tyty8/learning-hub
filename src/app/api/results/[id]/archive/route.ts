@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sql } from '@/lib/db';
 import { requireAdmin } from '@/lib/session';
+import { readJson, schemas } from '@/lib/validate';
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = requireAdmin(req);
@@ -13,8 +14,9 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     }
     const [userId, itemId] = parts;
 
-    const body = await req.json() as { archived?: unknown };
-    const archived = Boolean(body.archived);
+    const { data, error } = await readJson(req, schemas.archive);
+    if (error) return error;
+    const archived = data.archived;
 
     if (archived) {
       await sql`UPDATE test_results SET archived = true, archived_at = NOW()
