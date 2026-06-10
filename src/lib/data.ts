@@ -24,7 +24,7 @@ export async function fetchState(): Promise<AppState> {
     sql`SELECT id, module_id, position, type, title, lesson, mc_config, open_config, file_config FROM module_items ORDER BY module_id, position ASC`,
     sql`SELECT user_id, module_id, EXTRACT(EPOCH FROM due_at)*1000 AS due_at FROM user_module_assignments`,
     sql`SELECT user_id, module_id, item_id FROM learner_progress`,
-    sql`SELECT id, user_id, item_id, kind, EXTRACT(EPOCH FROM submitted_at)*1000 AS submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total, answer_text, file_name, file_size, file_type, file_url, grade, feedback, EXTRACT(EPOCH FROM graded_at)*1000 AS graded_at, archived, EXTRACT(EPOCH FROM archived_at)*1000 AS archived_at FROM test_results`,
+    sql`SELECT id, user_id, item_id, kind, EXTRACT(EPOCH FROM submitted_at)*1000 AS submitted_at, mc_answers, mc_score_pct, mc_passed, mc_correct_count, mc_total, answer_text, file_name, file_size, file_type, file_url, grade, feedback, EXTRACT(EPOCH FROM graded_at)*1000 AS graded_at, archived, EXTRACT(EPOCH FROM archived_at)*1000 AS archived_at, returned, EXTRACT(EPOCH FROM returned_at)*1000 AS returned_at FROM test_results`,
   ]);
 
   // Build assigned map (+ optional due dates)
@@ -87,6 +87,8 @@ export async function fetchState(): Promise<AppState> {
       gradedAt: r.graded_at ? Number(r.graded_at) : undefined,
       archived: r.archived || false,
       archivedAt: r.archived_at ? Number(r.archived_at) : undefined,
+      returned: r.returned || false,
+      returnedAt: r.returned_at ? Number(r.returned_at) : undefined,
     };
     if (r.kind === 'mc') {
       res.answers = r.mc_answers || [];
@@ -189,6 +191,9 @@ export async function ensureSchema() {
       archived_at TIMESTAMPTZ
     )
   `;
+  // Migration for databases created before "return for revision" existed
+  await sql`ALTER TABLE test_results ADD COLUMN IF NOT EXISTS returned BOOLEAN NOT NULL DEFAULT FALSE`;
+  await sql`ALTER TABLE test_results ADD COLUMN IF NOT EXISTS returned_at TIMESTAMPTZ`;
 }
 
 /* ---------- seed ---------- */

@@ -57,3 +57,69 @@ export function isTourDone(role: string): boolean {
 export function setTourDone(role: string, done: boolean): void {
   set(`lc_tour_${role}`, done ? '1' : null);
 }
+
+/* ---------- theme (light / dark / system) ---------- */
+export type ThemePref = 'light' | 'dark' | 'system';
+export function getTheme(): ThemePref {
+  const v = get('lc_theme');
+  return v === 'dark' || v === 'light' ? v : 'system';
+}
+export function setTheme(t: ThemePref): void {
+  set('lc_theme', t === 'system' ? null : t);
+  applyTheme(t);
+}
+/** Resolves the preference and stamps it on <html data-theme="…">. */
+export function applyTheme(t?: ThemePref): void {
+  if (typeof document === 'undefined') return;
+  const pref = t ?? getTheme();
+  const resolved = pref === 'system'
+    ? (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    : pref;
+  document.documentElement.dataset.theme = resolved;
+  window.dispatchEvent(new CustomEvent('lc-theme'));
+}
+export function resolvedTheme(): 'light' | 'dark' {
+  if (typeof document === 'undefined') return 'light';
+  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+}
+
+/* ---------- learner activity streak (consecutive days with activity) ---------- */
+function dayKey(ts: number): string {
+  return new Date(ts).toISOString().slice(0, 10);
+}
+export function recordActivityDay(learnerId: string): void {
+  const key = `lc_days_${learnerId}`;
+  let days: string[] = [];
+  try { days = JSON.parse(get(key) || '[]'); } catch { /* reset below */ }
+  const today = dayKey(Date.now());
+  if (!days.includes(today)) {
+    days.push(today);
+    set(key, JSON.stringify(days.slice(-60)));
+  }
+}
+export function getStreak(learnerId: string): number {
+  let days: string[] = [];
+  try { days = JSON.parse(get(`lc_days_${learnerId}`) || '[]'); } catch { return 0; }
+  const have = new Set(days);
+  let streak = 0;
+  // A streak survives if today OR yesterday has activity, then counts backwards
+  let cursor = Date.now();
+  if (!have.has(dayKey(cursor))) cursor -= 86400000;
+  while (have.has(dayKey(cursor))) { streak++; cursor -= 86400000; }
+  return streak;
+}
+
+/* ---------- report snapshots (one per day, for trend lines) ---------- */
+export interface ReportSnapshot { d: string; pct: number; }
+export function recordReportSnapshot(pct: number): void {
+  let snaps: ReportSnapshot[] = [];
+  try { snaps = JSON.parse(get('lc_snapshots') || '[]'); } catch { /* reset */ }
+  const today = dayKey(Date.now());
+  const existing = snaps.find((s) => s.d === today);
+  if (existing) existing.pct = pct;
+  else snaps.push({ d: today, pct });
+  set('lc_snapshots', JSON.stringify(snaps.slice(-60)));
+}
+export function getReportSnapshots(): ReportSnapshot[] {
+  try { return JSON.parse(get('lc_snapshots') || '[]'); } catch { return []; }
+}

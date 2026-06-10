@@ -128,6 +128,11 @@ export const LC = {
     await api(`/api/modules/${id}`, 'DELETE');
     await revalidate();
   },
+  duplicateModule: async (id: string): Promise<string> => {
+    const { id: newId } = await api(`/api/modules/${id}/duplicate`, 'POST');
+    await revalidate();
+    return newId;
+  },
 
   // Items
   addLesson: async (moduleId: string): Promise<string> => {
@@ -151,6 +156,15 @@ export const LC = {
   moveItem: async (moduleId: string, itemId: string, dir: number) => {
     await api(`/api/modules/${moduleId}/items/${itemId}/move`, 'POST', { dir });
     await revalidate();
+  },
+  reorderItems: async (moduleId: string, order: string[]) => {
+    await api(`/api/modules/${moduleId}/items/reorder`, 'POST', { order });
+    await revalidate();
+  },
+  duplicateItem: async (moduleId: string, itemId: string): Promise<string> => {
+    const { id } = await api(`/api/modules/${moduleId}/items/${itemId}/duplicate`, 'POST');
+    await revalidate();
+    return id;
   },
 
   // Progress — optimistic: the checkmark appears instantly, then revalidates
@@ -195,8 +209,8 @@ export const LC = {
     });
     await revalidate();
   },
-  gradeSubmission: async (userId: string, itemId: string, grade: number, feedback: string) => {
-    await api(`/api/results/${userId}::${itemId}/grade`, 'PUT', { grade, feedback });
+  gradeSubmission: async (userId: string, itemId: string, grade: number | null, feedback: string, returned = false) => {
+    await api(`/api/results/${userId}::${itemId}/grade`, 'PUT', { grade, feedback, returned });
     await revalidate();
   },
   archiveSubmission: async (userId: string, itemId: string, archived: boolean) => {

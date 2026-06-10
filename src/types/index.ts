@@ -90,6 +90,9 @@ export interface TestResult {
   gradedAt?: number;
   archived?: boolean;
   archivedAt?: number;
+  /** Returned to the learner for revision (distinct from graded). */
+  returned?: boolean;
+  returnedAt?: number;
 }
 
 export type Results = Record<string, Record<string, TestResult>>;

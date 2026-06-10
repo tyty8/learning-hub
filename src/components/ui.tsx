@@ -46,6 +46,15 @@ const ICONS: Record<string, string> = {
   printer: 'M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z',
   calendar: 'M3 5h18v16H3zM16 3v4M8 3v4M3 11h18',
   send: 'M22 2L11 13M22 2l-7 20-4-9-9-4z',
+  sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42',
+  moon: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z',
+  copy: 'M20 9h-9a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1',
+  mail: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6',
+  more: 'M12 5h.01M12 12h.01M12 19h.01',
+  grip: 'M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01',
+  flame: 'M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3 1.07-2.14.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z',
+  alert: 'M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01',
+  command: 'M18 3a3 3 0 0 0-3 3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3',
 };
 
 interface IconProps { name: string; size?: number; stroke?: number; style?: CSSProperties; className?: string; }
@@ -84,7 +93,7 @@ export function Button({ kind = 'primary', size = 'md', icon, iconR, children, s
         padding: sizes.padding, fontSize: sizes.fontSize, fontWeight: 600, borderRadius: 'var(--r-sm)',
         letterSpacing: '-.01em', transition: 'filter .15s, transform .08s',
         filter: hover && kind !== 'ghost' && kind !== 'soft' ? 'brightness(1.04)' : 'none',
-        background: hover && kind === 'ghost' ? 'var(--surface-2)' : hover && kind === 'soft' ? 'color-mix(in srgb, var(--accent) 18%, white)' : kinds[kind].background,
+        background: hover && kind === 'ghost' ? 'var(--surface-2)' : hover && kind === 'soft' ? 'var(--accent-soft-hover)' : kinds[kind].background,
         ...kinds[kind], whiteSpace: 'nowrap', ...style,
       }}
       onMouseDown={(e) => { (e.currentTarget as HTMLElement).style.transform = 'scale(.97)'; }}
@@ -297,7 +306,7 @@ export function ImagePlaceholder({ label, src, height = 220, radius = 'var(--r-l
     );
   }
   return (
-    <div style={{ height, borderRadius: radius, position: 'relative', overflow: 'hidden', background: 'repeating-linear-gradient(135deg, var(--surface-2), var(--surface-2) 11px, oklch(0.955 0.006 255) 11px, oklch(0.955 0.006 255) 22px)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', ...style }}>
+    <div style={{ height, borderRadius: radius, position: 'relative', overflow: 'hidden', background: 'repeating-linear-gradient(135deg, var(--surface-2), var(--surface-2) 11px, var(--surface-3) 11px, var(--surface-3) 22px)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', ...style }}>
       <span style={{ fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--ink-3)', background: 'var(--surface)', padding: '5px 12px', borderRadius: 99, border: '1px solid var(--border)', display: 'inline-flex', gap: 7, alignItems: 'center' }}>
         <Icon name="image" size={13} /> {label}
       </span>
@@ -375,4 +384,89 @@ export function useClickOutside(ref: React.RefObject<HTMLElement | null>, cb: ()
     window.addEventListener('mousedown', h);
     return () => window.removeEventListener('mousedown', h);
   }, [ref, cb]);
+}
+
+/* ---------- Tooltip ---------- */
+export function Tooltip({ label, children, side = 'top' }: { label: React.ReactNode; children: React.ReactNode; side?: 'top' | 'bottom' | 'right' }) {
+  const [show, setShow] = useState(false);
+  const pos: CSSProperties =
+    side === 'bottom' ? { top: 'calc(100% + 7px)', left: '50%', transform: 'translateX(-50%)' } :
+    side === 'right' ? { left: 'calc(100% + 7px)', top: '50%', transform: 'translateY(-50%)' } :
+    { bottom: 'calc(100% + 7px)', left: '50%', transform: 'translateX(-50%)' };
+  return (
+    <span style={{ position: 'relative', display: 'inline-flex' }} onMouseEnter={() => setShow(true)} onMouseLeave={() => setShow(false)} onFocus={() => setShow(true)} onBlur={() => setShow(false)}>
+      {children}
+      {show && label != null && (
+        <span role="tooltip" style={{ position: 'absolute', ...pos, zIndex: 500, whiteSpace: 'nowrap', background: 'var(--ink)', color: 'var(--surface)', fontSize: 12, fontWeight: 600, padding: '5px 10px', borderRadius: 7, boxShadow: 'var(--sh-2)', pointerEvents: 'none', animation: 'pop .12s ease' }}>
+          {label}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/* ---------- Kbd ---------- */
+export function Kbd({ children }: { children: React.ReactNode }) {
+  return (
+    <kbd style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 22, height: 22, padding: '0 6px', fontSize: 11.5, fontWeight: 700, fontFamily: 'var(--mono)', background: 'var(--surface-2)', border: '1px solid var(--border-strong)', borderBottomWidth: 2, borderRadius: 6, color: 'var(--ink-2)' }}>
+      {children}
+    </kbd>
+  );
+}
+
+/* ---------- Menu (kebab dropdown) ---------- */
+export interface MenuItem { label: string; icon?: string; danger?: boolean; onClick: () => void; }
+export function Menu({ items, icon = 'more', title }: { items: MenuItem[]; icon?: string; title?: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useClickOutside(ref, () => setOpen(false));
+  return (
+    <div ref={ref} style={{ position: 'relative', display: 'inline-flex' }} onClick={(e) => e.stopPropagation()}>
+      <button onClick={() => setOpen(!open)} title={title || 'Más acciones'} style={{ border: 'none', background: open ? 'var(--surface-2)' : 'none', color: 'var(--ink-3)', display: 'flex', padding: 6, borderRadius: 7, cursor: 'pointer' }}>
+        <Icon name={icon} size={16} stroke={2.4} />
+      </button>
+      {open && (
+        <div style={{ position: 'absolute', top: 'calc(100% + 4px)', right: 0, zIndex: 300, minWidth: 180, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 11, boxShadow: 'var(--sh-3)', padding: 5, animation: 'pop .12s ease' }}>
+          {items.map((it, i) => (
+            <button key={i} onClick={() => { setOpen(false); it.onClick(); }}
+              style={{ display: 'flex', alignItems: 'center', gap: 9, width: '100%', textAlign: 'left', padding: '8px 11px', border: 'none', background: 'none', borderRadius: 7, fontSize: 13.5, fontWeight: 600, color: it.danger ? 'var(--bad)' : 'var(--ink)', cursor: 'pointer' }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = it.danger ? 'var(--bad-soft)' : 'var(--surface-2)')}
+              onMouseLeave={(e) => (e.currentTarget.style.background = 'none')}>
+              {it.icon && <Icon name={it.icon} size={15} />}
+              {it.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Select (styled native select for filters) ---------- */
+export function Select({ value, onChange, options, width, style }: { value: string; onChange: (v: string) => void; options: Array<{ value: string; label: string }>; width?: number; style?: CSSProperties }) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)}
+      style={{ padding: '7px 10px', fontSize: 13, fontWeight: 600, color: 'var(--ink-2)', background: 'var(--surface)', border: '1px solid var(--border-strong)', borderRadius: 'var(--r-sm)', cursor: 'pointer', maxWidth: '100%', width, ...style }}>
+      {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
+}
+
+/* ---------- Sparkline ---------- */
+export function Sparkline({ values, width = 90, height = 28, tone = 'accent' }: { values: number[]; width?: number; height?: number; tone?: 'accent' | 'good' }) {
+  if (values.length < 2) return null;
+  const min = Math.min(...values), max = Math.max(...values);
+  const range = max - min || 1;
+  const pts = values.map((v, i) => {
+    const x = (i / (values.length - 1)) * (width - 4) + 2;
+    const y = height - 3 - ((v - min) / range) * (height - 6);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const color = tone === 'good' ? 'var(--good)' : 'var(--accent)';
+  return (
+    <svg width={width} height={height} style={{ display: 'block' }}>
+      <polyline points={pts.join(' ')} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={Number(pts[pts.length - 1].split(',')[0])} cy={Number(pts[pts.length - 1].split(',')[1])} r={2.5} fill={color} />
+    </svg>
+  );
 }

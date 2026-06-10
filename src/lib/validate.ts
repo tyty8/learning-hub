@@ -78,6 +78,7 @@ export const schemas = {
     file: z.object({ instructions: z.string().max(5000).optional(), maxScore: z.number().int().min(1).max(10000).optional(), accept: z.string().max(300).optional() }).optional(),
   }),
   itemMove: z.object({ dir: z.union([z.literal(-1), z.literal(1)]) }),
+  itemsReorder: z.object({ order: z.array(z.string().min(1)).min(1).max(500) }),
 
   progressCreate: z.object({
     userId: z.string().min(1),
@@ -119,8 +120,11 @@ export const schemas = {
   ]),
 
   grade: z.object({
-    grade: z.number().int().min(0).max(10000),
+    // null clears the grade (undo) — the submission goes back to pending
+    grade: z.number().int().min(0).max(10000).nullable(),
     feedback: z.string().max(5000).optional().default(''),
+    // true sends the submission back to the learner for revision
+    returned: z.boolean().optional().default(false),
   }),
   archive: z.object({ archived: z.boolean() }),
 };

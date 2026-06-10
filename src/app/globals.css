@@ -5,11 +5,13 @@
   --accent-ink: #ffffff;
   --accent-soft: color-mix(in srgb, var(--accent) 12%, white);
   --accent-soft-2: color-mix(in srgb, var(--accent) 7%, white);
+  --accent-soft-hover: color-mix(in srgb, var(--accent) 18%, white);
   --accent-border: color-mix(in srgb, var(--accent) 28%, white);
 
   --bg: oklch(0.985 0.004 250);
   --surface: #ffffff;
   --surface-2: oklch(0.975 0.005 250);
+  --surface-3: oklch(0.955 0.006 255);
   --border: oklch(0.915 0.006 255);
   --border-strong: oklch(0.86 0.008 255);
   --ink: oklch(0.26 0.018 260);
@@ -28,6 +30,41 @@
 
   --fs: 'Manrope', system-ui, -apple-system, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+/* dark theme — toggled via <html data-theme="dark"> (see lib/prefs.ts) */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --accent: #539bf5;
+  --accent-ink: #0b1524;
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, oklch(0.21 0.02 260));
+  --accent-soft-2: color-mix(in srgb, var(--accent) 11%, oklch(0.21 0.02 260));
+  --accent-soft-hover: color-mix(in srgb, var(--accent) 26%, oklch(0.21 0.02 260));
+  --accent-border: color-mix(in srgb, var(--accent) 40%, oklch(0.21 0.02 260));
+
+  --bg: oklch(0.185 0.015 260);
+  --surface: oklch(0.235 0.016 260);
+  --surface-2: oklch(0.28 0.016 260);
+  --surface-3: oklch(0.32 0.016 260);
+  --border: oklch(0.33 0.014 260);
+  --border-strong: oklch(0.42 0.014 260);
+  --ink: oklch(0.93 0.006 255);
+  --ink-2: oklch(0.8 0.008 255);
+  --ink-3: oklch(0.66 0.01 255);
+  --ink-faint: oklch(0.52 0.01 255);
+
+  --good: #4ade80; --good-soft: color-mix(in srgb, #4ade80 15%, oklch(0.22 0.02 260));
+  --warn: #fbbf24; --warn-soft: color-mix(in srgb, #fbbf24 14%, oklch(0.22 0.02 260));
+  --bad: #f87171; --bad-soft: color-mix(in srgb, #f87171 15%, oklch(0.22 0.02 260));
+
+  --sh-1: 0 1px 2px rgba(0,0,0,.3);
+  --sh-2: 0 2px 4px rgba(0,0,0,.32), 0 6px 16px rgba(0,0,0,.32);
+  --sh-3: 0 12px 32px rgba(0,0,0,.5), 0 4px 10px rgba(0,0,0,.35);
+}
+html[data-theme="dark"] ::-webkit-scrollbar-thumb { background: oklch(0.4 0.01 260); border-color: var(--bg); }
+html[data-theme="dark"] .skeleton {
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
 }
 
 * { box-sizing: border-box; }
@@ -72,7 +109,23 @@ a { color: var(--accent); text-decoration: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes fadeUp { from { transform: translateY(7px); } to { transform: none; } }
 @keyframes pop { from { transform: scale(.97); } to { transform: scale(1); } }
+@keyframes softPulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@keyframes confettiFall {
+  0% { transform: translateY(-10vh) rotate(0deg); opacity: 1; }
+  100% { transform: translateY(110vh) rotate(720deg); opacity: .4; }
+}
+@keyframes slideStripes { from { background-position: 0 0; } to { background-position: 28px 0; } }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .001ms !important; } }
+
+.confetti-piece {
+  position: fixed; top: 0; width: 9px; height: 14px; border-radius: 2px;
+  animation: confettiFall linear forwards; pointer-events: none; z-index: 600;
+}
+.upload-indeterminate {
+  background: repeating-linear-gradient(45deg, var(--accent-soft), var(--accent-soft) 10px, var(--accent-soft-2) 10px, var(--accent-soft-2) 20px);
+  background-size: 28px 100%;
+  animation: slideStripes .6s linear infinite;
+}
 
 .boot { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
 .boot .ring { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent); animation: spin .8s linear infinite; }

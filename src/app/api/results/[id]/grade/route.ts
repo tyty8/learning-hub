@@ -18,9 +18,21 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     const { data, error } = await readJson(req, schemas.grade);
     if (error) return error;
 
-    await sql`UPDATE test_results
-      SET grade = ${data.grade}, feedback = ${data.feedback}, graded_at = NOW()
-      WHERE user_id = ${userId} AND item_id = ${itemId}`;
+    if (data.returned) {
+      // Send back for revision: no grade, but keep the feedback for the learner
+      await sql`UPDATE test_results
+        SET grade = NULL, feedback = ${data.feedback}, graded_at = NULL, returned = TRUE, returned_at = NOW()
+        WHERE user_id = ${userId} AND item_id = ${itemId}`;
+    } else if (data.grade === null) {
+      // Undo: clear the grade so the submission is pending again
+      await sql`UPDATE test_results
+        SET grade = NULL, feedback = ${data.feedback}, graded_at = NULL, returned = FALSE, returned_at = NULL
+        WHERE user_id = ${userId} AND item_id = ${itemId}`;
+    } else {
+      await sql`UPDATE test_results
+        SET grade = ${data.grade}, feedback = ${data.feedback}, graded_at = NOW(), returned = FALSE, returned_at = NULL
+        WHERE user_id = ${userId} AND item_id = ${itemId}`;
+    }
     return NextResponse.json({ ok: true });
   } catch (e) {
     console.error('[grade PUT]', e);
